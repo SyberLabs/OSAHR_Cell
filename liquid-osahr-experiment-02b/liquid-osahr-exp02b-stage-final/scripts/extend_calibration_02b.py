@@ -6,7 +6,7 @@ _ROOT = _BootstrapPath(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path: sys.path.insert(0, str(_ROOT))
 import argparse,json
 from pathlib import Path
-import numpy as np, torch
+import torch
 from liquid_osahr02b.field import HazardBounds
 from liquid_osahr02b.ran import ResidualGraphCfC,RAN_STRUCT_DIM
 from liquid_osahr02b.ran_experiment import paired_scenarios,run_counterfactual

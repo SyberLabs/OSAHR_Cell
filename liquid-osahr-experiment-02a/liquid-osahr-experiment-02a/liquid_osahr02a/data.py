@@ -3,9 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import Iterable
 import json
-import math
 
 import numpy as np
 import torch
@@ -16,7 +14,7 @@ from osahr.events import StepStatus  # type: ignore
 from osahr.rng import derive_seed  # type: ignore
 
 from .field import (
-    EVENTS, EVENT_INDEX, HazardBounds, OracleField, PersistentIndex, Scenario,
+    EVENT_INDEX, HazardBounds, OracleField, PersistentIndex, Scenario,
     applicable_head_mask, graph_view,
 )
 from .hybrid import HybridLiquidRuntime

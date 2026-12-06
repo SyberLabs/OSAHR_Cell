@@ -5,12 +5,11 @@ import sys
 from pathlib import Path
 
 _here = Path(__file__).resolve().parent
-for _parent in (_here, *_here.parents):
-    if (_parent / "osahr" / "__init__.py").exists():
-        _root = str(_parent)
-        if _root not in sys.path:
-            sys.path.insert(0, _root)
-        break
+_root = next(p for p in _here.parents if (p / "osahr" / "__init__.py").exists())
+# The kernel, then the earlier experiments whose code this one reuses.
+for _path in (_root, _root / "liquid-osahr-experiment-01", _root / "liquid-osahr-experiment-02a" / "liquid-osahr-experiment-02a"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 from .ran import RANConfig,RANPhysics,RANOracleField,RANMechanisticField,ResidualGraphCfC,ResidualRANField
 from .telemetry import CanonicalKPMRecord,SrsRANKPMAdapter,SrsRANNativeJSONAdapter,FiveGLenaCSVAdapter

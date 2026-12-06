@@ -14,7 +14,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from liquid_osahr.teacher import LinkTeacher, TeacherConfig, FEATURE_NAMES, MARKS
+from liquid_osahr.teacher import LinkTeacher, TeacherConfig
 from liquid_osahr.data import DatasetSpec, generate_bundle, sparsify_trace
 from liquid_osahr.models import ModelConfig, build_model, ConstantHazardModel
 from liquid_osahr.metrics import predict_trace

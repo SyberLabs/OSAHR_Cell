@@ -14,7 +14,6 @@ if str(EXP03) not in sys.path:
 from liquid_osahr03.confirmatory import ARM_BY_ALPHA, scenario_effects  # type: ignore
 from liquid_osahr03.trust import (  # type: ignore
     DEFAULT_INTERVENTION,
-    PRIMARY_ESTIMAND,
     TrustField,
     cell_objective,
     fit_cell,

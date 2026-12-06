@@ -1,4 +1,4 @@
-import sys, json
+import sys
 from pathlib import Path
 import numpy as np
 from liquid_osahr02a.data import sample_scenario,generate_oracle_trace,save_dataset

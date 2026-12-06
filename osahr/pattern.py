@@ -245,7 +245,6 @@ class Rule:
                 raise PatternError(
                     f"Preserved edge {key!r} changes incidence; delete and recreate it instead"
                 )
-        all_right_keys = set(right_vertices) | set(right_edges)
         for effect in self.boundary_effects:
             if effect.kind in {BoundaryEffectKind.BIND, BoundaryEffectKind.REBIND}:
                 if effect.vertex_key not in right_vertices:

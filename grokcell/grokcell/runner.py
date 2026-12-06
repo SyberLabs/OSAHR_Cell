@@ -332,13 +332,6 @@ def suite_hash(path: Path) -> str:
     return digest.hexdigest()
 
 
-def current_suite_hash(name: str) -> str | None:
-    path = suite_path(name)
-    if path is None:
-        return None
-    return suite_hash(path)
-
-
 def pytest_suite(
     path: Path,
     *,

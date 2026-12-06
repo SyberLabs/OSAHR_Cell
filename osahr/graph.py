@@ -10,7 +10,7 @@ from typing import Any, Iterable
 from .canonical import canonical_equal, stable_hash
 from .errors import ValidationError
 from .ids import EntityId, IdAllocator
-from .schema import HyperedgeType, PortSpec, Schema
+from .schema import HyperedgeType, Schema
 
 
 class Side(str, Enum):

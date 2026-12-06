@@ -16,12 +16,11 @@ import copy
 import heapq
 import math
 from collections import deque
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 
 from .adaptive import AdaptiveRegistry
 from .boundary import (
     BoundaryDirection,
-    BoundaryState,
     ExternalEvent,
     OutputEvent,
 )
@@ -34,13 +33,13 @@ from .commit import (
 )
 from .errors import ReplayError, ResourceLimitError, SchedulerError, ValidationError
 from .events import EventKind, EventRecord, StepResult, StepStatus
-from .graph import GraphDelta, Hypergraph
+from .graph import GraphDelta
 from .matcher import Match, Matcher
 from .meta import MetaRuleAction, MetaRuleEvent
 from .model import Model, RuntimeConfig
 from .observables import Observable
 from .occurrence import Occurrence, OccurrenceDelta, OccurrenceIndex, OccurrenceKey
-from .pattern import Rule, StateAssignment
+from .pattern import Rule
 from .pending_validation import validate_pending_event
 from .rewrite import RewriteEngine, RewriteResult
 from .rng import RandomDraw, RandomStreams
@@ -54,7 +53,6 @@ from .runtime_state import (
 )
 from .schedulers import (
     NextReactionScheduler,
-    NextReactionSnapshot,
     SchedulerKind,
     ThinningAudit,
     plan_thinning_event,
@@ -801,25 +799,6 @@ class Runtime:
                 records.append(result.event)
             if result.status is StepStatus.ABSORBED:
                 self.time = target_time
-                break
-        return records
-
-    def run_until(
-        self,
-        predicate: Callable[["Runtime"], bool],
-        *,
-        max_events: int | None = None,
-    ) -> list[EventRecord]:
-        self._require_continuation()
-        records: list[EventRecord] = []
-        limit = self.config.max_events if max_events is None else max_events
-        while not predicate(self):
-            if len(records) >= limit:
-                raise ResourceLimitError("run_until event limit reached")
-            result = self.step()
-            if result.event is not None:
-                records.append(result.event)
-            if result.status is StepStatus.ABSORBED:
                 break
         return records
 

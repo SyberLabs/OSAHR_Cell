@@ -2,13 +2,13 @@
 from __future__ import annotations
 from dataclasses import dataclass, asdict
 from pathlib import Path
-import copy, json, math, time
+import copy, time
 import numpy as np
 import pandas as pd
 import torch
 
-from .field import Scenario,HazardBounds,graph_view,applicable_head_mask,parameter_count
-from .ran import RANConfig,RANOracleField,RANMechanisticField,ResidualGraphCfC,ResidualRANField,RAN_STRUCT_DIM
+from liquid_osahr02a.field import Scenario,HazardBounds,graph_view,applicable_head_mask,parameter_count
+from .ran import RANOracleField,RANMechanisticField,ResidualGraphCfC,ResidualRANField,RAN_STRUCT_DIM
 from .hybrid import HybridLiquidRuntime
 from .twin import TwinConfig,build_model
 

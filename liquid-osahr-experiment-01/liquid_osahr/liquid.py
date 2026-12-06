@@ -11,7 +11,6 @@ THIRD_PARTY_NOTICES.md and RESEARCH_NOTES.md for source references.
 """
 from __future__ import annotations
 
-import math
 import torch
 from torch import nn
 from torch.nn import functional as F

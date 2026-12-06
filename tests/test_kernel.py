@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 import pytest
 
 from osahr import (
-    ANY,
     AttributeSpec,
     BoundaryDirection,
     BoundaryHandle,
@@ -41,7 +39,7 @@ from osahr import (
     load_checkpoint,
     save_checkpoint,
 )
-from osahr.errors import PatternError, ReplayError, RewriteError, ValidationError
+from osahr.errors import PatternError, RewriteError, ValidationError
 
 
 def make_schema() -> Schema:

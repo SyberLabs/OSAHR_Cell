@@ -6,12 +6,11 @@ import copy
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Iterable
 
-from .boundary import BoundaryDirection, BoundaryHandle, BoundaryState
+from .boundary import BoundaryDirection, BoundaryState
 from .canonical import canonical_equal
 from .errors import ValidationError
 from .graph import Hypergraph
 from .ids import EntityId
-from .pattern import BoundaryEffect, OutputSpec
 from .model import Model
 
 

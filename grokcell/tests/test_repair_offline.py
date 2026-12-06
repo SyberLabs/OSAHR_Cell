@@ -15,7 +15,7 @@ from grokcell.repair_guard import validate_module
 from grokcell.repair_attempts import AttemptStore
 from grokcell.mutant import mutate_source
 from grokcell.repair_policy import (DecisionState, deterministic_choice,
-                                    digest, legal_candidates,
+                                    legal_candidates,
                                     validate_choice)
 from grokcell.runner import RunOutcome, RunResult, _sandbox_command, isolated_call
 

@@ -18,15 +18,13 @@ thinning in OSAHR.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Mapping, Sequence
-import copy
-import math
+from typing import Mapping
 
 import numpy as np
 import torch
 from torch import nn
 
-from .liquid_base import CfCCell
+from liquid_osahr.liquid import CfCCell
 
 from osahr.graph import Hypergraph  # type: ignore
 from osahr.ids import EntityId  # type: ignore

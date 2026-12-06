@@ -72,7 +72,6 @@ class CausalTrace:
     """
 
     predecessors: dict[str, set[str]] = field(default_factory=dict)
-    successors: dict[str, set[str]] = field(default_factory=dict)
     event_index: dict[str, int] = field(default_factory=dict)
     _last_entity_writer: dict[EntityId, str] = field(default_factory=dict)
     _last_state_writer: dict[str, str] = field(default_factory=dict)
@@ -81,7 +80,6 @@ class CausalTrace:
         footprint = EventFootprint.from_record(record)
         event_id = footprint.event_id
         self.predecessors.setdefault(event_id, set())
-        self.successors.setdefault(event_id, set())
         self.event_index[event_id] = footprint.event_index
 
         dependencies: set[str] = set()
@@ -94,9 +92,7 @@ class CausalTrace:
             if writer is not None and writer != event_id:
                 dependencies.add(writer)
 
-        for predecessor in dependencies:
-            self.predecessors[event_id].add(predecessor)
-            self.successors.setdefault(predecessor, set()).add(event_id)
+        self.predecessors[event_id] |= dependencies
 
         for entity_id in footprint.written_entities:
             self._last_entity_writer[entity_id] = event_id
@@ -121,13 +117,3 @@ class CausalTrace:
             stack.extend(self.predecessors.get(current, ()))
         return sorted(seen, key=lambda item: self.event_index[item])
 
-    def descendants(self, event_id: str) -> list[str]:
-        seen: set[str] = set()
-        stack = list(self.successors.get(event_id, ()))
-        while stack:
-            current = stack.pop()
-            if current in seen:
-                continue
-            seen.add(current)
-            stack.extend(self.successors.get(current, ()))
-        return sorted(seen, key=lambda item: self.event_index[item])

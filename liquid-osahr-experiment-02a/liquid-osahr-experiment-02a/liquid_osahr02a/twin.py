@@ -37,7 +37,7 @@ def _f(required=True, minimum=None, maximum=None): return AttributeSpec(ValueKin
 def _i(required=True, minimum=None, maximum=None): return AttributeSpec(ValueKind.INT,required=required,minimum=minimum,maximum=maximum)
 
 
-def build_schema()->Schema:
+def build_schema(experiment:str="02a")->Schema:
     return Schema(
         [
             VertexType("UE",{
@@ -64,7 +64,7 @@ def build_schema()->Schema:
             HyperedgeType("Queued",{"source":PortSpec("source","UE")},{"task":PortSpec("task","Task")}),
             HyperedgeType("Transit",{"source":PortSpec("source","UE")},{"task":PortSpec("task","Task"),"gnb":PortSpec("gnb","GNB"),"edge":PortSpec("edge","EdgeNode")}),
         ],
-        schema_id="liquid-osahr-02a-6g",version="1.0.0",
+        schema_id=f"liquid-osahr-{experiment}-6g",version="1.0.0",
     )
 
 
@@ -151,9 +151,9 @@ def _recovery_rule(bounds:HazardBounds)->Rule:
     return Rule("edge-recovery",PatternGraph((PatternVertex("edge","EdgeNode",{"available":False}),)),TemplateGraph((TemplateVertex("edge","EdgeNode",{"available":True}),)),Expr("0.0+0.0*time"),hazard_upper_bound=Expr(str(bounds.recovery)),adaptation=(StateAssignment("memory.recoveries",Expr("z.recoveries+1")),),meta={"liquid_head":"recovery"})
 
 
-def build_model(policy:str,scenario:Scenario,cfg:TwinConfig|None=None,bounds:HazardBounds|None=None)->tuple[Model,PersistentIndex]:
+def build_model(policy:str,scenario:Scenario,cfg:TwinConfig|None=None,bounds:HazardBounds|None=None,experiment:str="02a")->tuple[Model,PersistentIndex]:
     if policy not in POLICIES: raise ValueError(policy)
-    cfg=cfg or TwinConfig(); bounds=bounds or HazardBounds(); schema=build_schema(); graph=Hypergraph(schema,namespace=0x2A02)
+    cfg=cfg or TwinConfig(); bounds=bounds or HazardBounds(); schema=build_schema(experiment); graph=Hypergraph(schema,namespace=0x2A02)
     ga=graph.add_vertex("GNB",{"name":"gNB-A"}); gb=graph.add_vertex("GNB",{"name":"gNB-B"})
     fast=graph.add_vertex("EdgeNode",{"name":"MEC-fast","available":True,"load":0,"capacity":5,"reliability":0.946,"fidelity":0.928,"energy_cost":1.00,"profile":"fast"})
     robust=graph.add_vertex("EdgeNode",{"name":"MEC-robust","available":True,"load":0,"capacity":3,"reliability":0.997,"fidelity":0.992,"energy_cost":1.18,"profile":"robust"})
@@ -172,5 +172,5 @@ def build_model(policy:str,scenario:Scenario,cfg:TwinConfig|None=None,bounds:Haz
     }
     memory={"generated":0,"generated_critical":0,"generated_utility":0.0,"delivered":0,"timely_critical":0,"timely_semantic_utility":0.0,"energy":0.0,"latency_sum":0.0,"outages":0,"recoveries":0,"reroutes":0,"handovers":0}
     rules=(_generation_rule("critical"),_generation_rule("background"),_routing_rule(policy),_completion_rule(bounds),_reroute_rule(),_handover_rule(bounds),_failure_rule(bounds),_recovery_rule(bounds))
-    model=Model(graph,BoundaryState({}),rules,parameters=params,memory=memory,model_id=f"liquid-osahr-02a-{policy}",version="1.0.0")
+    model=Model(graph,BoundaryState({}),rules,parameters=params,memory=memory,model_id=f"liquid-osahr-{experiment}-{policy}",version="1.0.0")
     return model,index

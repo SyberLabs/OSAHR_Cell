@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset, DataLoader
 
-from .teacher import LinkTeacher, LinkTrace, FEATURE_NAMES, MARKS
+from .teacher import LinkTeacher, LinkTrace, FEATURE_NAMES
 
 
 @dataclass(frozen=True)

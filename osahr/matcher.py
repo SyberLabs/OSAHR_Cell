@@ -10,11 +10,9 @@ from typing import Any, Iterable
 
 from .canonical import canonical_equal, stable_hash
 from .errors import MatchError
-from .expr import Expr
 from .graph import Hyperedge, Hypergraph, Incidence, Side
 from .ids import EntityId
 from .pattern import (
-    ANY,
     AnyValue,
     ConditionPolarity,
     GraphCondition,

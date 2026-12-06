@@ -56,18 +56,3 @@ class EdgeCount:
                 for key, value in expected.items()
             )
         )
-
-
-@dataclass(frozen=True, slots=True)
-class AttributeSum:
-    observable_id: str
-    type_id: str
-    attribute: str
-
-    def evaluate(self, graph: Hypergraph, parameters: dict[str, Any], memory: dict[str, Any]) -> float:
-        return float(
-            sum(
-                graph.vertices[entity_id].attributes[self.attribute]
-                for entity_id in graph.vertices_by_type.get(self.type_id, ())
-            )
-        )

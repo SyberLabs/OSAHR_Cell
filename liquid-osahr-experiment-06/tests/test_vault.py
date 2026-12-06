@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from osahr_cell.protocol import CONCEPTS_DIR
-from osahr_cell.vault import SemanticVault, admissible, parse_note
+from osahr_cell.vault import SemanticVault, admissible
 
 
 def test_notes_exist_on_disk():

@@ -28,11 +28,6 @@ class IdAllocator:
     namespace: int
     next_counter: int = 0
 
-    def allocate(self) -> EntityId:
-        entity_id = EntityId(self.namespace, self.next_counter)
-        self.next_counter += 1
-        return entity_id
-
     def reserve_after(self, entity_id: EntityId) -> None:
         if entity_id.namespace == self.namespace:
             self.next_counter = max(self.next_counter, entity_id.counter + 1)

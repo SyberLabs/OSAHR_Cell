@@ -2,16 +2,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 import copy
 import math
 
 from osahr import Runtime, RuntimeConfig, Model, SchedulerKind  # type: ignore
 from osahr.canonical import stable_hash  # type: ignore
 from osahr.errors import HazardBoundError, HazardError  # type: ignore
-from osahr.graph import Hypergraph, GraphDelta  # type: ignore
+from osahr.graph import Hypergraph  # type: ignore
 from osahr.matcher import Match  # type: ignore
-from osahr.occurrence import Occurrence, OccurrenceIndex, OccurrenceKey  # type: ignore
+from osahr.occurrence import Occurrence, OccurrenceIndex  # type: ignore
 from osahr.pattern import Rule  # type: ignore
 
 from .field import FieldBase, HEAD_INDEX

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pandas as pd
-import pytest
 
 from liquid_osahr04.calibrate import errors_by_alpha, fit_from_calibration_table
 from liquid_osahr04.protocol import CAL_REGIMES, ESTIMANDS, FROZEN_PATH

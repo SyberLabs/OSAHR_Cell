@@ -8,7 +8,7 @@ from typing import Any
 
 from .boundary import BoundaryDelta, BoundaryDirection, BoundaryState, OutputEvent
 from .canonical import canonical_equal, stable_hash, validate_state_value
-from .errors import MatchError, RewriteError, ValidationError
+from .errors import MatchError, RewriteError
 from .expr import evaluate_value, set_path
 from .graph import GraphDelta, Hypergraph
 from .matcher import Match, Matcher, build_expression_context
@@ -106,9 +106,7 @@ class RewriteEngine:
         delta = GraphDelta()
         boundary_delta = BoundaryDelta()
 
-        left_vertices = rule.left.vertex_map
         right_vertices = rule.right.vertex_map
-        left_edges = rule.left.edge_map
         right_edges = rule.right.edge_map
 
         pre_context = build_expression_context(

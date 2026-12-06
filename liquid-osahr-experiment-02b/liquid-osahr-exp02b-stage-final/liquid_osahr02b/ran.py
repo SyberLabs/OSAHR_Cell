@@ -7,17 +7,16 @@ schema mirrors metrics available from contemporary srsRAN/O-RAN KPM paths.
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Mapping
 import math
 import numpy as np
 import torch
 from torch import nn
 
-from .field import (
+from liquid_osahr02a.field import (
     FieldBase, PersistentIndex, Scenario, HazardBounds, HEADS, HEAD_INDEX,
-    graph_view, event_affected_mask, applicable_head_mask, RELATIONS, EVENTS, EVENT_INDEX,
+    graph_view, event_affected_mask, applicable_head_mask, RELATIONS,
 )
-from .liquid_base import CfCCell
+from liquid_osahr.liquid import CfCCell
 
 # RAN/KPM features appended to the 02B structural vector.
 KPM_FEATURES=("rsrp_dbm","sinr_db","cqi","spectral_eff","neighbor_margin_db","speed_mps","prb_util","drop_prob","throughput_norm")

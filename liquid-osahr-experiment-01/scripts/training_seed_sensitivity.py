@@ -1,6 +1,5 @@
 from pathlib import Path
-from dataclasses import asdict
-import json,sys,torch,pandas as pd
+import sys,torch,pandas as pd
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from liquid_osahr.teacher import LinkTeacher,TeacherConfig,FEATURE_NAMES,MARKS
 from liquid_osahr.data import DatasetSpec,generate_bundle,sparsify_trace

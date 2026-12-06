@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 import math
-import copy
 
 import numpy as np
 import pandas as pd
@@ -12,7 +11,7 @@ import torch
 from osahr import RuntimeConfig,SchedulerKind  # type: ignore
 from osahr.rng import derive_seed  # type: ignore
 
-from .field import HazardBounds,OracleField,NeuralLiquidField,FrozenOpenLoopNeuralField,Scenario,graph_view
+from .field import HazardBounds,OracleField,NeuralLiquidField,FrozenOpenLoopNeuralField,Scenario
 from .hybrid import HybridLiquidRuntime
 from .twin import TwinConfig,build_model
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 from pathlib import Path
-import json, pandas as pd, pickle, platform, sys
+import json, pandas as pd, pickle, sys
 
 ROOT=Path(__file__).resolve().parents[1]
 # Allow direct execution from scripts/ without requiring an editable install.

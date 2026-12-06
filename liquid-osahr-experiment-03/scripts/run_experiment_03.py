@@ -32,7 +32,7 @@ from liquid_osahr03.confirmatory import (
     scenario_effects,
     summarize_errors,
 )
-from liquid_osahr03.trust import DEFAULT_GRID, DEFAULT_INTERVENTION, QueryContext
+from liquid_osahr03.trust import DEFAULT_GRID, DEFAULT_INTERVENTION
 
 EXP02B = ROOT.parent / "liquid-osahr-experiment-02b" / "liquid-osahr-exp02b-stage-final"
 CAL_PATH = EXP02B / "artifacts" / "intervention_calibration_multi.json"

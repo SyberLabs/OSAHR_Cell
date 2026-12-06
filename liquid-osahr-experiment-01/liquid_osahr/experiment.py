@@ -15,7 +15,7 @@ from .data import DatasetSpec, DatasetBundle, generate_bundle, save_bundle
 from .models import ModelConfig, ConstantHazardModel
 from .training import TrainConfig, train_model
 from .metrics import evaluate_model, predict_trace
-from .osahr_bridge import TwinConfig, TwinMetrics, run_twin
+from .osahr_bridge import TwinConfig, run_twin
 
 
 DEFAULT_MODELS = ("cfc", "gru_dt", "lstm_dt", "mlp_dt")

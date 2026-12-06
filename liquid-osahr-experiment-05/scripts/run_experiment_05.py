@@ -35,7 +35,7 @@ from liquid_osahr05.protocol import (
     REGIMES,
     REPLICATES,
 )
-from liquid_osahr05.score import annotate_foils, claims_frame, load_table, score_table, summarize_claims
+from liquid_osahr05.score import annotate_foils, load_table, score_table, summarize_claims
 
 
 def _sha256(path: Path) -> str:
