@@ -115,7 +115,7 @@ def canonicalize(value: Any) -> Any:
 
 def canonical_equal(left: Any, right: Any) -> bool:
     """Compare authoritative values without Python's cross-type coercions."""
-    return canonicalize(left) == canonicalize(right)
+    return bool(canonicalize(left) == canonicalize(right))
 
 
 def _sort_key(value: Any) -> str:

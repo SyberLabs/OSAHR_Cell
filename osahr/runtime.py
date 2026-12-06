@@ -517,10 +517,8 @@ class Runtime:
                 (update.simulation_time, 1, update.source_sequence, "adaptation", update)
             )
         if self.meta_queue:
-            event = self.meta_queue[0]
-            candidates.append(
-                (event.simulation_time, 2, event.source_sequence, "meta", event)
-            )
+            meta_event = self.meta_queue[0]
+            candidates.append((meta_event.simulation_time, 2, meta_event.source_sequence, "meta", meta_event))
         if not candidates:
             return None
         _, _, _, kind, item = min(candidates)
@@ -789,9 +787,8 @@ class Runtime:
                     deterministic[1].simulation_time if deterministic is not None else math.inf
                 )
                 internal_time = pending.absolute_time if pending is not None else math.inf
-                next_time: float | None = min(internal_time, deterministic_time)
-                if math.isinf(next_time):
-                    next_time = None
+                nearest = min(internal_time, deterministic_time)
+                next_time = None if math.isinf(nearest) else nearest
             else:
                 next_time = self.peek_next_event_time()
             if next_time is None or next_time > target_time:
@@ -891,7 +888,8 @@ class Runtime:
     ) -> "Runtime":
         from .snapshot_restore import restore_runtime
 
-        return restore_runtime(cls, model, snapshot, config=config)
+        runtime: Runtime = restore_runtime(cls, model, snapshot, config=config)
+        return runtime
 
     @classmethod
     def replay_deltas(

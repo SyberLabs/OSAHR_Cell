@@ -16,7 +16,7 @@ from pathlib import Path
 from .canonical import stable_hash
 from .model import Model, RuntimeConfig
 from .pattern import Rule
-from .runtime import RuntimeSnapshot
+from .runtime_state import RuntimeSnapshot
 
 _CHECKPOINT_MAGIC_V1 = b"OSAHR-PY-CHECKPOINT\x00\x01"
 _CHECKPOINT_MAGIC = b"OSAHR-PY-CHECKPOINT\x00\x02"

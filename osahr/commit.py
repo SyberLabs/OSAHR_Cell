@@ -25,7 +25,8 @@ from .rng import RandomDraw
 from .schedulers import SchedulerKind
 
 if TYPE_CHECKING:
-    from .runtime import PendingInternalEvent, Runtime, ScheduledAdaptation
+    from .runtime import Runtime
+    from .runtime_state import PendingInternalEvent, ScheduledAdaptation
 
 
 def _advance(rt: Runtime, post_time: float) -> None:

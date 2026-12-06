@@ -262,51 +262,15 @@ class IncrementalMatcher:
         time: float,
     ) -> dict[str, Match]:
         found: dict[str, Match] = {}
-        left_vertices = rule.left.vertex_map
-        left_edges = rule.left.edge_map
         for entity_id in sorted(anchors):
-            if entity_id in graph.vertices:
-                vertex = graph.vertices[entity_id]
-                for key, spec in left_vertices.items():
-                    if not graph.schema.is_vertex_compatible(
-                        vertex.type_id, spec.type_id, allow_subtypes=spec.allow_subtypes
-                    ):
-                        continue
-                    candidates = self.indexed.find_pattern_matches(
-                        graph,
-                        rule.left,
-                        rule_id=rule.rule_id,
-                        prebound_vertices={key: entity_id},
-                    )
-                    for match in self._filter_candidates(
-                        graph,
-                        rule,
-                        candidates,
-                        parameters=parameters,
-                        memory=memory,
-                        time=time,
-                    ):
-                        found[match.match_id] = match
-            if entity_id in graph.edges:
-                edge = graph.edges[entity_id]
-                for key, spec in left_edges.items():
-                    if edge.type_id != spec.type_id:
-                        continue
-                    candidates = self.indexed.find_pattern_matches(
-                        graph,
-                        rule.left,
-                        rule_id=rule.rule_id,
-                        prebound_edges={key: entity_id},
-                    )
-                    for match in self._filter_candidates(
-                        graph,
-                        rule,
-                        candidates,
-                        parameters=parameters,
-                        memory=memory,
-                        time=time,
-                    ):
-                        found[match.match_id] = match
+            for vertices, edges in _anchor_bindings(graph, rule, entity_id):
+                candidates = self.indexed.find_pattern_matches(
+                    graph, rule.left, rule_id=rule.rule_id, prebound_vertices=vertices, prebound_edges=edges
+                )
+                for match in self._filter_candidates(
+                    graph, rule, candidates, parameters=parameters, memory=memory, time=time
+                ):
+                    found[match.match_id] = match
         return found
 
     def update_rule(
@@ -324,10 +288,10 @@ class IncrementalMatcher:
         if not rule.enabled:
             old = self.caches.get(rule.rule_id)
             removed = frozenset(() if old is None else old.matches.keys())
-            cache = RuleMatchCache(rule.rule_id, graph.epoch)
-            self.caches[rule.rule_id] = cache
+            empty = RuleMatchCache(rule.rule_id, graph.epoch)
+            self.caches[rule.rule_id] = empty
             self.last_deltas[rule.rule_id] = MatchDelta(removed=removed)
-            return cache
+            return empty
 
         cache = self.caches.get(rule.rule_id)
         signature = self._signature(rule)
@@ -441,7 +405,8 @@ class IncrementalMatcher:
             graph, rule, parameters=parameters, memory=memory, time=time
         )
         cache = self.caches.get(rule.rule_id)
-        actual_ids = [] if cache is None else sorted(cache.matches)
+        actual = {} if cache is None else cache.matches
+        actual_ids = sorted(actual)
         expected_ids = sorted(item.match_id for item in expected)
         if actual_ids != expected_ids:
             raise AssertionError(
@@ -449,8 +414,27 @@ class IncrementalMatcher:
                 f"actual={len(actual_ids)} expected={len(expected_ids)}"
             )
         for match in expected:
-            if not canonical_equal(cache.matches[match.match_id].bindings, match.bindings):
+            if not canonical_equal(actual[match.match_id].bindings, match.bindings):
                 raise AssertionError(
                     f"Incremental bindings diverged for rule {rule.rule_id!r}, "
                     f"match {match.match_id!r}"
                 )
+
+
+Prebound = tuple[dict[str, EntityId], dict[str, EntityId]]
+
+
+def _anchor_bindings(graph: Hypergraph, rule: Rule, entity_id: EntityId) -> list[Prebound]:
+    """Each LHS position the anchored entity can occupy, as (prebound vertices, prebound edges)."""
+    bindings: list[Prebound] = []
+    vertex = graph.vertices.get(entity_id)
+    if vertex is not None:
+        bindings += [
+            ({key: entity_id}, {})
+            for key, spec in rule.left.vertex_map.items()
+            if graph.schema.is_vertex_compatible(vertex.type_id, spec.type_id, allow_subtypes=spec.allow_subtypes)
+        ]
+    edge = graph.edges.get(entity_id)
+    if edge is not None:
+        bindings += [({}, {key: entity_id}) for key, spec in rule.left.edge_map.items() if edge.type_id == spec.type_id]
+    return bindings

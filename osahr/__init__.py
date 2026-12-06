@@ -47,7 +47,8 @@ from .pattern import (
     Var,
 )
 from .persistence import load_checkpoint, save_checkpoint
-from .runtime import Runtime, ScheduledAdaptation
+from .runtime import Runtime
+from .runtime_state import ScheduledAdaptation
 from .schedulers import SchedulerKind
 from .schema import (
     AttributeSpec,

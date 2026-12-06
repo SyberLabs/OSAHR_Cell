@@ -443,15 +443,15 @@ class OccurrenceIndex:
                     new.pop(OccurrenceKey(rule_id, match_id), None)
                 for match_id in sorted(match_delta.added | match_delta.revalidated):
                     key = OccurrenceKey(rule_id, match_id)
-                    match = cache.matches.get(match_id)
-                    if match is None:
+                    cached = cache.matches.get(match_id)
+                    if cached is None:
                         new.pop(key, None)
                         continue
                     occurrence = self._evaluate_occurrence(
                         graph=graph,
                         boundary=boundary,
                         rule=rule,
-                        match=match,
+                        match=cached,
                         parameters=parameters,
                         memory=memory,
                         time=time,

@@ -6,6 +6,7 @@ import copy
 import math
 from dataclasses import dataclass, field
 from enum import Enum
+from collections.abc import Callable
 from typing import Any
 
 from .canonical import canonical_equal, stable_hash, validate_state_value
@@ -20,6 +21,16 @@ class ValueKind(str, Enum):
     STRING = "string"
     ENTITY_REF = "entity_ref"
     ANY = "any"
+
+
+_VALUE_CHECKS: dict[ValueKind, Callable[[Any], bool]] = {
+    ValueKind.BOOL: lambda x: isinstance(x, bool),
+    ValueKind.INT: lambda x: isinstance(x, int) and not isinstance(x, bool),
+    ValueKind.FLOAT: lambda x: isinstance(x, (int, float)) and not isinstance(x, bool),
+    ValueKind.STRING: lambda x: isinstance(x, str),
+    ValueKind.ENTITY_REF: lambda x: hasattr(x, "namespace") and hasattr(x, "counter"),
+    ValueKind.ANY: lambda _x: True,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,15 +51,7 @@ class AttributeSpec:
                 return
             raise ValidationError(f"Attribute {name!r} is not nullable")
 
-        valid = {
-            ValueKind.BOOL: lambda x: isinstance(x, bool),
-            ValueKind.INT: lambda x: isinstance(x, int) and not isinstance(x, bool),
-            ValueKind.FLOAT: lambda x: isinstance(x, (int, float)) and not isinstance(x, bool),
-            ValueKind.STRING: lambda x: isinstance(x, str),
-            ValueKind.ENTITY_REF: lambda x: hasattr(x, "namespace") and hasattr(x, "counter"),
-            ValueKind.ANY: lambda _x: True,
-        }[self.kind](value)
-        if not valid:
+        if not _VALUE_CHECKS[self.kind](value):
             raise ValidationError(
                 f"Attribute {name!r} expected {self.kind.value}, got {type(value).__name__}"
             )

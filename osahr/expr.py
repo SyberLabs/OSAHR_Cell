@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -85,7 +85,7 @@ class Namespace(Mapping[str, Any]):
         value = self._data[key]
         return Namespace(value) if isinstance(value, Mapping) else value
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return iter(self._data)
 
     def __len__(self) -> int:
@@ -143,7 +143,7 @@ class Expr:
     def names(self) -> frozenset[str]:
         return self._names
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[Expr], tuple[str]]:
         return (Expr, (self.source,))
 
     def evaluate(self, context: Mapping[str, Any]) -> Any:

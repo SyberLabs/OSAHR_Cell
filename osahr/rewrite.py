@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, assert_never
 
-from .boundary import BoundaryDelta, BoundaryDirection, BoundaryState, OutputEvent
+from .boundary import BoundaryDelta, BoundaryDirection, BoundaryHandle, BoundaryState, OutputEvent
 from .canonical import canonical_equal, stable_hash, validate_state_value
 from .errors import MatchError, RewriteError
 from .expr import evaluate_value, set_path
 from .graph import GraphDelta, Hypergraph
+from .ids import EntityId
 from .matcher import Match, Matcher, build_expression_context
 from .pattern import BoundaryEffectKind, Rule
 
@@ -101,14 +103,7 @@ class RewriteEngine:
         work_boundary = boundary.clone()
         work_parameters = copy.deepcopy(parameters)
         work_memory = copy.deepcopy(memory)
-        parameter_before = copy.deepcopy(parameters)
-        memory_before = copy.deepcopy(memory)
         delta = GraphDelta()
-        boundary_delta = BoundaryDelta()
-
-        right_vertices = rule.right.vertex_map
-        right_edges = rule.right.edge_map
-
         pre_context = build_expression_context(
             graph,
             match,
@@ -118,125 +113,11 @@ class RewriteEngine:
             delta_time=delta_time,
             extra={"meta": rule.meta},
         )
-
-        # Delete matched edges before matched vertices.
-        for key in sorted(rule.deleted_edge_keys):
-            edge_id = match.edge_map[key]
-            deleted = work_graph.remove_edge(edge_id, increment_epoch=False)
-            delta.deleted_edges[edge_id] = copy.deepcopy(deleted)
-        for key in sorted(rule.deleted_vertex_keys):
-            vertex_id = match.vertex_map[key]
-            deleted = work_graph.remove_vertex(vertex_id, increment_epoch=False)
-            delta.deleted_vertices[vertex_id] = copy.deepcopy(deleted)
-
-        post_vertex_map = {
-            key: match.vertex_map[key] for key in rule.preserved_vertex_keys
-        }
-        post_edge_map = {key: match.edge_map[key] for key in rule.preserved_edge_keys}
-
-        # Create RHS-only vertices.
-        for key in sorted(rule.created_vertex_keys):
-            template = right_vertices[key]
-            attrs = {
-                name: evaluate_value(value, pre_context)
-                for name, value in template.attributes.items()
-            }
-            created = work_graph.add_vertex(
-                template.type_id, attrs, increment_epoch=False
-            )
-            post_vertex_map[key] = created.entity_id
-            delta.created_vertices[created.entity_id] = copy.deepcopy(created)
-
-        # Update preserved vertex attributes.
-        for key in sorted(rule.preserved_vertex_keys):
-            template = right_vertices[key]
-            if template.attributes:
-                updates = {
-                    name: evaluate_value(value, pre_context)
-                    for name, value in template.attributes.items()
-                }
-                vertex_id = post_vertex_map[key]
-                before, after = work_graph.set_vertex_attributes(
-                    vertex_id, updates, increment_epoch=False
-                )
-                if not canonical_equal(before, after):
-                    delta.updated_vertices_before[vertex_id] = before
-                    delta.updated_vertices_after[vertex_id] = after
-
-        # Create RHS-only edges after all RHS vertices exist.
-        for key in sorted(rule.created_edge_keys):
-            template = right_edges[key]
-            tail = {
-                role: tuple(post_vertex_map[vertex_key] for vertex_key in vertex_keys)
-                for role, vertex_keys in template.tail.items()
-            }
-            head = {
-                role: tuple(post_vertex_map[vertex_key] for vertex_key in vertex_keys)
-                for role, vertex_keys in template.head.items()
-            }
-            attrs = {
-                name: evaluate_value(value, pre_context)
-                for name, value in template.attributes.items()
-            }
-            created = work_graph.add_edge(
-                template.type_id, tail, head, attrs, increment_epoch=False
-            )
-            post_edge_map[key] = created.entity_id
-            delta.created_edges[created.entity_id] = copy.deepcopy(created)
-
-        # Update preserved edge attributes.
-        for key in sorted(rule.preserved_edge_keys):
-            template = right_edges[key]
-            if template.attributes:
-                updates = {
-                    name: evaluate_value(value, pre_context)
-                    for name, value in template.attributes.items()
-                }
-                edge_id = post_edge_map[key]
-                before, after = work_graph.set_edge_attributes(
-                    edge_id, updates, increment_epoch=False
-                )
-                if not canonical_equal(before, after):
-                    delta.updated_edges_before[edge_id] = before
-                    delta.updated_edges_after[edge_id] = after
-
-        # Apply boundary changes.
-        for effect in rule.boundary_effects:
-            if effect.kind is BoundaryEffectKind.DELETE_HANDLE:
-                try:
-                    removed = work_boundary.handles.pop(effect.handle_id)
-                except KeyError as exc:
-                    raise RewriteError(f"Unknown boundary handle {effect.handle_id!r}") from exc
-                boundary_delta.deleted_handles[effect.handle_id] = removed
-                continue
-            try:
-                handle = work_boundary.handles[effect.handle_id]
-            except KeyError as exc:
-                raise RewriteError(f"Unknown boundary handle {effect.handle_id!r}") from exc
-            boundary_delta.before.setdefault(effect.handle_id, handle.binding)
-            if effect.kind is BoundaryEffectKind.UNBIND:
-                if not handle.nullable:
-                    raise RewriteError(f"Handle {effect.handle_id!r} is not nullable")
-                handle.binding = None
-            elif effect.kind in {BoundaryEffectKind.BIND, BoundaryEffectKind.REBIND}:
-                assert effect.vertex_key is not None
-                if effect.kind is BoundaryEffectKind.BIND and handle.binding is not None:
-                    raise RewriteError(f"Handle {effect.handle_id!r} is already bound")
-                handle.binding = post_vertex_map[effect.vertex_key]
-            else:  # pragma: no cover - defensive
-                raise RewriteError(f"Unsupported boundary effect {effect.kind}")
-            boundary_delta.after[effect.handle_id] = handle.binding
-
+        post_vertex_map, post_edge_map = _rewrite_graph(work_graph, rule, match, pre_context, delta)
+        boundary_delta = _apply_boundary_effects(work_boundary, rule, post_vertex_map)
         work_graph.validate()
         work_boundary.validate(set(work_graph.vertices))
-        for handle in work_boundary.handles.values():
-            if handle.binding is not None:
-                actual_type = work_graph.vertices[handle.binding].type_id
-                if not work_graph.schema.is_vertex_compatible(actual_type, handle.interface_type):
-                    raise RewriteError(
-                        f"Boundary {handle.handle_id!r} expects {handle.interface_type}, "
-                        f"got {actual_type}"
-                    )
+        _check_boundary_types(work_graph, work_boundary)
 
         # Post-state context used for adaptation and outputs.
         post_match = Match.create(
@@ -246,71 +127,21 @@ class RewriteEngine:
             bindings=match.bindings,
             graph_epoch=work_graph.epoch,
         )
+        extra = {"pre": pre_context, "meta": rule.meta}
         post_context = build_expression_context(
-            work_graph,
-            post_match,
-            parameters=parameters,
-            memory=memory,
-            time=time,
-            delta_time=delta_time,
-            extra={"pre": pre_context, "meta": rule.meta},
+            work_graph, post_match, parameters=parameters, memory=memory, time=time, delta_time=delta_time, extra=extra
         )
-
         # Evaluate all assignments against the same pre-adaptation state.
-        evaluated_assignments = [
-            (assignment.target, evaluate_value(assignment.value, post_context))
-            for assignment in rule.adaptation
-        ]
-        for target, value in evaluated_assignments:
+        evaluated = [(item.target, evaluate_value(item.value, post_context)) for item in rule.adaptation]
+        for target, value in evaluated:
             root_name, path = target.split(".", 1)
-            if root_name == "parameters":
-                set_path(work_parameters, path, value)
-            else:
-                set_path(work_memory, path, value)
-
+            set_path(work_parameters if root_name == "parameters" else work_memory, path, value)
         validate_state_value(work_parameters)
         validate_state_value(work_memory)
-
-        outputs: list[OutputEvent] = []
         output_context = build_expression_context(
-            work_graph,
-            post_match,
-            parameters=work_parameters,
-            memory=work_memory,
-            time=time,
-            delta_time=delta_time,
-            extra={"pre": pre_context, "meta": rule.meta},
+            work_graph, post_match, parameters=work_parameters, memory=work_memory, time=time, delta_time=delta_time, extra=extra
         )
-        for offset, output_spec in enumerate(rule.outputs):
-            if output_spec.handle_id not in work_boundary.handles:
-                raise RewriteError(f"Unknown output handle {output_spec.handle_id!r}")
-            output_handle = work_boundary.handles[output_spec.handle_id]
-            if output_handle.direction not in {BoundaryDirection.OUTPUT, BoundaryDirection.BIDIRECTIONAL}:
-                raise RewriteError(
-                    f"Boundary handle {output_spec.handle_id!r} does not permit output"
-                )
-            payload = {
-                name: evaluate_value(value, output_context)
-                for name, value in output_spec.payload.items()
-            }
-            output_handle.validate_payload(payload)
-            outputs.append(
-                OutputEvent(
-                    event_id=stable_hash(
-                        {
-                            "causing_event": event_id,
-                            "offset": offset,
-                            "handle": output_spec.handle_id,
-                        }
-                    ),
-                    simulation_time=time,
-                    event_index=event_index,
-                    source_handle=output_spec.handle_id,
-                    event_type=output_spec.event_type,
-                    payload=payload,
-                    causing_event_id=event_id,
-                )
-            )
+        outputs = _outputs(work_boundary, rule, output_context, event_id=event_id, time=time, event_index=event_index)
 
         # One logical epoch per committed transaction.
         work_graph.epoch = graph.epoch + 1
@@ -321,11 +152,140 @@ class RewriteEngine:
             memory=work_memory,
             graph_delta=delta,
             boundary_delta=boundary_delta,
-            parameter_before=parameter_before,
+            parameter_before=copy.deepcopy(parameters),
             parameter_after=copy.deepcopy(work_parameters),
-            memory_before=memory_before,
+            memory_before=copy.deepcopy(memory),
             memory_after=copy.deepcopy(work_memory),
             outputs=outputs,
             post_vertex_map=post_vertex_map,
             post_edge_map=post_edge_map,
         )
+
+
+def _evaluate(attributes: Mapping[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: evaluate_value(value, context) for name, value in attributes.items()}
+
+
+def _record_update(
+    before_map: dict[EntityId, dict[str, Any]],
+    after_map: dict[EntityId, dict[str, Any]],
+    entity_id: EntityId,
+    change: tuple[dict[str, Any], dict[str, Any]],
+) -> None:
+    before, after = change
+    if not canonical_equal(before, after):
+        before_map[entity_id] = before
+        after_map[entity_id] = after
+
+
+def _rewrite_graph(
+    graph: Hypergraph, rule: Rule, match: Match, context: Mapping[str, Any], delta: GraphDelta
+) -> tuple[dict[str, EntityId], dict[str, EntityId]]:
+    """Delete, create and update graph entities in DPO order; return the post-state key maps."""
+    # Delete matched edges before matched vertices.
+    for key in sorted(rule.deleted_edge_keys):
+        edge_id = match.edge_map[key]
+        delta.deleted_edges[edge_id] = copy.deepcopy(graph.remove_edge(edge_id, increment_epoch=False))
+    for key in sorted(rule.deleted_vertex_keys):
+        vertex_id = match.vertex_map[key]
+        delta.deleted_vertices[vertex_id] = copy.deepcopy(graph.remove_vertex(vertex_id, increment_epoch=False))
+    vertex_map = {key: match.vertex_map[key] for key in rule.preserved_vertex_keys}
+    edge_map = {key: match.edge_map[key] for key in rule.preserved_edge_keys}
+    right_vertices, right_edges = rule.right.vertex_map, rule.right.edge_map
+
+    for key in sorted(rule.created_vertex_keys):
+        vertex_template = right_vertices[key]
+        vertex = graph.add_vertex(
+            vertex_template.type_id, _evaluate(vertex_template.attributes, context), increment_epoch=False
+        )
+        vertex_map[key] = vertex.entity_id
+        delta.created_vertices[vertex.entity_id] = copy.deepcopy(vertex)
+    for key in sorted(rule.preserved_vertex_keys):
+        if right_vertices[key].attributes:
+            updates = _evaluate(right_vertices[key].attributes, context)
+            change = graph.set_vertex_attributes(vertex_map[key], updates, increment_epoch=False)
+            _record_update(delta.updated_vertices_before, delta.updated_vertices_after, vertex_map[key], change)
+
+    # Create RHS-only edges after all RHS vertices exist.
+    for key in sorted(rule.created_edge_keys):
+        edge_template = right_edges[key]
+        tail = {role: tuple(vertex_map[item] for item in keys) for role, keys in edge_template.tail.items()}
+        head = {role: tuple(vertex_map[item] for item in keys) for role, keys in edge_template.head.items()}
+        attributes = _evaluate(edge_template.attributes, context)
+        edge = graph.add_edge(edge_template.type_id, tail, head, attributes, increment_epoch=False)
+        edge_map[key] = edge.entity_id
+        delta.created_edges[edge.entity_id] = copy.deepcopy(edge)
+    for key in sorted(rule.preserved_edge_keys):
+        if right_edges[key].attributes:
+            updates = _evaluate(right_edges[key].attributes, context)
+            change = graph.set_edge_attributes(edge_map[key], updates, increment_epoch=False)
+            _record_update(delta.updated_edges_before, delta.updated_edges_after, edge_map[key], change)
+    return vertex_map, edge_map
+
+
+def _handle(boundary: BoundaryState, handle_id: str) -> BoundaryHandle:
+    try:
+        return boundary.handles[handle_id]
+    except KeyError as exc:
+        raise RewriteError(f"Unknown boundary handle {handle_id!r}") from exc
+
+
+def _apply_boundary_effects(
+    boundary: BoundaryState, rule: Rule, vertex_map: Mapping[str, EntityId]
+) -> BoundaryDelta:
+    delta = BoundaryDelta()
+    for effect in rule.boundary_effects:
+        handle = _handle(boundary, effect.handle_id)
+        if effect.kind is BoundaryEffectKind.DELETE_HANDLE:
+            delta.deleted_handles[effect.handle_id] = boundary.handles.pop(effect.handle_id)
+            continue
+        delta.before.setdefault(effect.handle_id, handle.binding)
+        match effect.kind:
+            case BoundaryEffectKind.UNBIND:
+                if not handle.nullable:
+                    raise RewriteError(f"Handle {effect.handle_id!r} is not nullable")
+                handle.binding = None
+            case BoundaryEffectKind.BIND | BoundaryEffectKind.REBIND:
+                assert effect.vertex_key is not None
+                if effect.kind is BoundaryEffectKind.BIND and handle.binding is not None:
+                    raise RewriteError(f"Handle {effect.handle_id!r} is already bound")
+                handle.binding = vertex_map[effect.vertex_key]
+            case _:
+                assert_never(effect.kind)
+        delta.after[effect.handle_id] = handle.binding
+    return delta
+
+
+def _check_boundary_types(graph: Hypergraph, boundary: BoundaryState) -> None:
+    for handle in boundary.handles.values():
+        if handle.binding is None:
+            continue
+        actual_type = graph.vertices[handle.binding].type_id
+        if not graph.schema.is_vertex_compatible(actual_type, handle.interface_type):
+            raise RewriteError(f"Boundary {handle.handle_id!r} expects {handle.interface_type}, got {actual_type}")
+
+
+def _outputs(
+    boundary: BoundaryState, rule: Rule, context: Mapping[str, Any], *, event_id: str, time: float, event_index: int
+) -> list[OutputEvent]:
+    outputs: list[OutputEvent] = []
+    for offset, spec in enumerate(rule.outputs):
+        if spec.handle_id not in boundary.handles:
+            raise RewriteError(f"Unknown output handle {spec.handle_id!r}")
+        handle = boundary.handles[spec.handle_id]
+        if handle.direction not in {BoundaryDirection.OUTPUT, BoundaryDirection.BIDIRECTIONAL}:
+            raise RewriteError(f"Boundary handle {spec.handle_id!r} does not permit output")
+        payload = _evaluate(spec.payload, context)
+        handle.validate_payload(payload)
+        outputs.append(
+            OutputEvent(
+                event_id=stable_hash({"causing_event": event_id, "offset": offset, "handle": spec.handle_id}),
+                simulation_time=time,
+                event_index=event_index,
+                source_handle=spec.handle_id,
+                event_type=spec.event_type,
+                payload=payload,
+                causing_event_id=event_id,
+            )
+        )
+    return outputs

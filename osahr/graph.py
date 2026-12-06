@@ -5,7 +5,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Iterable
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from .canonical import canonical_equal, stable_hash
 from .checks import nonnegative_int
@@ -186,7 +187,7 @@ class Hypergraph:
     def _validate_role_mapping(
         self,
         edge_type: HyperedgeType,
-        mapping: dict[str, tuple[EntityId, ...] | list[EntityId]],
+        mapping: Mapping[str, Sequence[EntityId]],
         *,
         side: Side,
     ) -> None:
@@ -225,8 +226,8 @@ class Hypergraph:
     def add_edge(
         self,
         type_id: str,
-        tail: dict[str, tuple[EntityId, ...] | list[EntityId]],
-        head: dict[str, tuple[EntityId, ...] | list[EntityId]],
+        tail: Mapping[str, Sequence[EntityId]],
+        head: Mapping[str, Sequence[EntityId]],
         attributes: dict[str, Any] | None = None,
         *,
         entity_id: EntityId | None = None,
@@ -367,9 +368,7 @@ class Hypergraph:
         seen = set(self.vertices) & set(self.edges)
         if seen:
             raise ValidationError(f"IDs used by both vertices and edges: {seen}")
-        expected_vertices_by_type = {
-            type_id: set() for type_id in self.schema.vertex_types
-        }
+        expected_vertices_by_type: dict[str, set[EntityId]] = {type_id: set() for type_id in self.schema.vertex_types}
         for vertex_id, vertex in self.vertices.items():
             if not isinstance(vertex_id, EntityId) or vertex_id != vertex.entity_id:
                 raise ValidationError("Vertex map key does not match entity ID")
@@ -382,7 +381,7 @@ class Hypergraph:
             expected_vertices_by_type[vertex.type_id].add(vertex_id)
         if self.vertices_by_type != expected_vertices_by_type:
             raise ValidationError("Vertex type index is inconsistent")
-        expected_edges_by_type = {type_id: set() for type_id in self.schema.edge_types}
+        expected_edges_by_type: dict[str, set[EntityId]] = {type_id: set() for type_id in self.schema.edge_types}
         rebuilt: dict[EntityId, set[Incidence]] = {vertex_id: set() for vertex_id in self.vertices}
         for edge_id, edge in self.edges.items():
             if not isinstance(edge_id, EntityId) or edge_id != edge.entity_id:

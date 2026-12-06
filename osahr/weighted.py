@@ -199,7 +199,7 @@ class WeightedIndex(Generic[K]):
         if total <= 0.0 or self._root is None:
             raise ValueError("Cannot select from zero total weight")
         threshold = min(unit_uniform * total, math.nextafter(total, 0.0))
-        node = self._root
+        node: _Node[K] | None = self._root
         while node is not None:
             left_total = 0.0 if node.left is None else node.left.subtree_total
             if threshold < left_total:
