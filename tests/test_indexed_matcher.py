@@ -53,7 +53,7 @@ def equivalent(graph, pattern, **kwargs):
     expected = Matcher().find_pattern_matches(graph, pattern, **kwargs)
     actual = IndexedMatcher().find_pattern_matches(graph, pattern, **kwargs)
     assert [m.match_id for m in actual] == [m.match_id for m in expected]
-    for a, b in zip(actual, expected):
+    for a, b in zip(actual, expected, strict=False):
         assert a.vertex_map == b.vertex_map and a.edge_map == b.edge_map
         assert a.graph_epoch == b.graph_epoch
         assert canonical_equal(a.bindings, b.bindings)
@@ -61,7 +61,7 @@ def equivalent(graph, pattern, **kwargs):
 
 
 @pytest.mark.parametrize("seed", range(12))
-def test_small_multigraph_relations_and_all_single_anchors(seed):
+def test_small_multigraph_relations_and_all_single_anchors(seed) -> None:
     graph, ids = fixture(seed)
     a, b, c = (PatternVertex(key, "V") for key in "abc")
     arc = PatternEdge("e", "Arc", {"s": ("a",)}, {"t": ("b",)})
@@ -98,7 +98,7 @@ def test_small_multigraph_relations_and_all_single_anchors(seed):
         equivalent(graph, pattern, initial_bindings={"shared": 0.0})
 
 
-def test_invalid_and_noninjective_anchors():
+def test_invalid_and_noninjective_anchors() -> None:
     graph, ids = fixture()
     pattern = PatternGraph((PatternVertex("a", "V"), PatternVertex("b", "V")))
     assert equivalent(graph, pattern, prebound_vertices={"a": ids[0], "b": ids[0]}) == []
@@ -110,7 +110,7 @@ def test_invalid_and_noninjective_anchors():
             matcher.find_pattern_matches(graph, pattern, prebound_edges={"unknown": ids[0]})
 
 
-def test_every_directed_graph_on_three_vertices():
+def test_every_directed_graph_on_three_vertices() -> None:
     schema = Schema([VertexType("V")], [HyperedgeType(
         "Arc", {"s": PortSpec("s", "V")}, {"t": PortSpec("t", "V")},
     )])
@@ -127,7 +127,7 @@ def test_every_directed_graph_on_three_vertices():
         equivalent(graph, pattern)
 
 
-def test_local_delta_classification_birth_death_and_untouched_matches():
+def test_local_delta_classification_birth_death_and_untouched_matches() -> None:
     graph, ids = fixture()
     rule = Rule("zero", PatternGraph((PatternVertex("a", "V", {"x": 0}),)),
                 TemplateGraph((TemplateVertex("a", "V"),)), Expr("1.0"))
@@ -156,7 +156,7 @@ def test_local_delta_classification_birth_death_and_untouched_matches():
 
 
 @pytest.mark.parametrize("polarity", list(ConditionPolarity))
-def test_condition_extensions_shared_vertices_edges_and_guard(polarity):
+def test_condition_extensions_shared_vertices_edges_and_guard(polarity) -> None:
     graph, _ = fixture(4)
     left = PatternGraph((PatternVertex("a", "V"), PatternVertex("b", "V")),
                         (PatternEdge("e", "Arc", {"s": ("a",)}, {"t": ("b",)}),))
@@ -173,7 +173,7 @@ def test_condition_extensions_shared_vertices_edges_and_guard(polarity):
         )
 
 
-def test_verifier_detects_binding_drift_even_when_ids_are_unchanged():
+def test_verifier_detects_binding_drift_even_when_ids_are_unchanged() -> None:
     graph, _ = fixture()
     rule = Rule("read", PatternGraph((PatternVertex("a", "V", {"x": Var("x")}),)),
                 TemplateGraph((TemplateVertex("a", "V"),)), Expr("1.0"))
@@ -186,7 +186,7 @@ def test_verifier_detects_binding_drift_even_when_ids_are_unchanged():
 
 
 @pytest.mark.parametrize("scheduler", list(SchedulerKind))
-def test_edge_rewrites_preserve_eventwise_trajectory_and_replay(scheduler):
+def test_edge_rewrites_preserve_eventwise_trajectory_and_replay(scheduler) -> None:
     graph, _ = fixture(2)
     left = PatternGraph((PatternVertex("a", "V", {"x": Var("x")}), PatternVertex("b", "V")),
                         (PatternEdge("e", "Arc", {"s": ("a",)}, {"t": ("b",)}),))
@@ -205,7 +205,7 @@ def test_edge_rewrites_preserve_eventwise_trajectory_and_replay(scheduler):
     assert Runtime.replay_deltas(model, initial, indexed.event_log).state_hash == indexed.state_hash
 
 
-def test_anchored_sparse_search_does_not_enumerate_remote_vertex_pairs():
+def test_anchored_sparse_search_does_not_enumerate_remote_vertex_pairs() -> None:
     graph, ids = fixture()
     pattern = PatternGraph((PatternVertex("a", "V"), PatternVertex("b", "V")),
                            (PatternEdge("e", "Arc", {"s": ("a",)}, {"t": ("b",)}),))

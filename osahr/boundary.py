@@ -5,7 +5,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from .canonical import validate_state_value
 from .checks import nonnegative_int, nonnegative_number
@@ -60,7 +61,7 @@ class BoundaryHandle:
 class BoundaryState:
     handles: dict[str, BoundaryHandle] = field(default_factory=dict)
 
-    def clone(self) -> "BoundaryState":
+    def clone(self) -> BoundaryState:
         return copy.deepcopy(self)
 
     def add(self, handle: BoundaryHandle) -> None:

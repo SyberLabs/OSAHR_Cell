@@ -136,7 +136,7 @@ class Hypergraph:
             for role, items in result.items()
         }
 
-    def clone(self) -> "Hypergraph":
+    def clone(self) -> Hypergraph:
         return Hypergraph(
             copy.deepcopy(self.schema),
             namespace=self.id_allocator.namespace,
@@ -156,7 +156,7 @@ class Hypergraph:
             ),
         )._with_runtime_state(self.epoch, self.id_allocator.next_counter)
 
-    def _with_runtime_state(self, epoch: int, next_counter: int) -> "Hypergraph":
+    def _with_runtime_state(self, epoch: int, next_counter: int) -> Hypergraph:
         self.epoch = epoch
         self.id_allocator.next_counter = next_counter
         return self

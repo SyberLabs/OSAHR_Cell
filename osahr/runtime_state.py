@@ -182,7 +182,7 @@ class RuntimeSnapshot:
             }
         )
 
-    def seal(self) -> "RuntimeSnapshot":
+    def seal(self) -> RuntimeSnapshot:
         self.integrity_hash = self.calculate_integrity_hash()
         return self
 

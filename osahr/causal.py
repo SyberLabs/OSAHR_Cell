@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from .canonical import canonical_equal
 from .events import EventKind, EventRecord
@@ -32,7 +33,7 @@ class EventFootprint:
     written_state_paths: frozenset[str]
 
     @classmethod
-    def from_record(cls, record: EventRecord) -> "EventFootprint":
+    def from_record(cls, record: EventRecord) -> EventFootprint:
         read_entities: set[EntityId] = set()
         if record.kind is EventKind.INTERNAL_REWRITE:
             read_entities.update(record.cause.get("vertex_map", {}).values())
@@ -100,7 +101,7 @@ class CausalTrace:
             self._last_state_writer[path] = event_id
 
     @classmethod
-    def from_records(cls, records: Iterable[EventRecord]) -> "CausalTrace":
+    def from_records(cls, records: Iterable[EventRecord]) -> CausalTrace:
         trace = cls()
         for record in records:
             trace.add(record)

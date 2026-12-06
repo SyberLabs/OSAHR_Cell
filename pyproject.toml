@@ -31,3 +31,89 @@ pythonpath = [".", "liquid-osahr-experiment-06", "liquid-osahr-experiment-05"]
 
 [tool.setuptools.package-data]
 osahr = ["py.typed"]
+
+# AI-agent guardrails (SIMPLIFY.md). Never raise a threshold to pass: refactor,
+# or add the file to the per-file ratchet below with a reason.
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+# Frozen research records (liquid-osahr-experiment-*, osahr-6g, ontology-kernel)
+# are reproducibility artifacts and Experiment 05/06 grammar files are byte-pinned
+# by FROZEN.json; repair contracts are pinned by SHA256SUMS.txt.
+extend-exclude = [
+  "liquid-osahr-experiment-*",
+  "osahr-6g",
+  "ontology-kernel",
+  "grokcell/tests/repair_contracts",
+  "grokcell/grokcell/resources",
+]
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "B", "SIM", "RET", "PIE", "UP", "ANN", "C901",
+          "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+# ANN401: kernel state values are deliberately `Any` (validated by canonicalize);
+# mypy --strict is the type gate. UP042: StrEnum changes str() of hashed enums.
+# Import sorting (I) is off: ruff's one-name-per-line wrapping only adds lines.
+ignore = ["ANN401", "UP042"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-args = 4
+max-branches = 8
+max-returns = 4
+max-statements = 30
+
+[tool.mypy]
+strict = true
+files = ["osahr"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may exceed the size limits (long parametrised scenarios); every other rule applies to them.
+"**/tests/**" = ["PLR0913", "PLR0915", "PLR0912", "PLR0911", "C901"]
+"tests/**" = ["PLR0913", "PLR0915", "PLR0912", "PLR0911", "C901"]
+# Legacy ratchet: files that predate these rules. Remove a code once the file is refactored;
+# never add a file or code here. See SIMPLIFY.md "Remaining work".
+"benchmarks/benchmark_matching.py" = ["ANN001", "ANN201", "E501"]
+"benchmarks/ontology/baseline.py" = ["ANN001", "ANN201"]
+"benchmarks/ontology/compare.py" = ["ANN001", "ANN201"]
+"benchmarks/ontology/model.py" = ["ANN202", "C901", "PLR0912", "PLR0915"]
+"grokcell/grokcell/acceptance.py" = ["PLR0911"]
+"grokcell/grokcell/artifact.py" = ["C901", "PLR0911", "PLR0913"]
+"grokcell/grokcell/bus.py" = ["C901", "PLR0911", "PLR0912", "PLR0913"]
+"grokcell/grokcell/fidelity.py" = ["PLR0911"]
+"grokcell/grokcell/mcp.py" = ["C901", "E402", "PLR0911"]
+"grokcell/grokcell/mutant.py" = ["C901", "PLR0911", "PLR0912"]
+"grokcell/grokcell/repair_adapters.py" = ["ANN001", "E501", "PLR0913"]
+"grokcell/grokcell/repair_experiment.py" = ["ANN001", "ANN201", "ANN202", "C901", "E501", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"grokcell/grokcell/repair_guard.py" = ["PLR0911"]
+"grokcell/grokcell/runner.py" = ["ANN001", "C901", "E501", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "SIM112"]
+"grokcell/grokcell/snapshot.py" = ["ANN001"]
+"grokcell/grokcell/vault.py" = ["PLR0911"]
+"grokcell/tests/test_acceptance.py" = ["ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "E501"]
+"grokcell/tests/test_admission_replay.py" = ["ANN001"]
+"grokcell/tests/test_repair_offline.py" = ["ANN001", "ANN003", "ANN202", "E501"]
+"osahr/adaptive.py" = ["PLR0911"]
+"osahr/analysis.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"osahr/canonical.py" = ["C901", "PLR0911", "PLR0912"]
+"osahr/commit.py" = ["PLR0913", "PLR0915"]
+"osahr/composition.py" = ["PLR0913"]
+"osahr/graph.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"osahr/incremental.py" = ["C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"osahr/indexed_matcher.py" = ["C901", "PLR0913", "PLR0915"]
+"osahr/matcher.py" = ["C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"osahr/meta.py" = ["C901", "PLR0912"]
+"osahr/model.py" = ["C901", "PLR0912", "PLR0915"]
+"osahr/occurrence.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"osahr/pattern.py" = ["C901", "PLR0912"]
+"osahr/persistence.py" = ["C901", "PLR0912", "PLR0915"]
+"osahr/rewrite.py" = ["C901", "PLR0911", "PLR0913"]
+"osahr/runtime.py" = ["C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"osahr/schedulers.py" = ["C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"osahr/schema.py" = ["C901", "PLR0912"]
+"osahr/snapshot_restore.py" = ["C901", "PLR0912"]
+"tests/test_advanced.py" = ["B017"]
+"tests/test_indexed_matcher.py" = ["ANN001", "ANN003", "ANN201"]
+"tests/test_ontology_benchmark.py" = ["ANN001", "ANN202"]
+"workbench/packet.py" = ["E402"]

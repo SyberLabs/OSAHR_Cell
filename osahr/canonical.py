@@ -84,9 +84,7 @@ def canonicalize(value: Any) -> Any:
         if type(value) is not dict:
             raise TypeError("Canonical mappings must be plain dicts")
         keys = tuple(value)
-        if all(isinstance(key, str) for key in keys):
-            ordered = sorted(keys)
-        elif all(isinstance(key, EntityId) for key in keys):
+        if all(isinstance(key, str) for key in keys) or all(isinstance(key, EntityId) for key in keys):
             ordered = sorted(keys)
         else:
             raise TypeError("Canonical mapping keys must be uniformly str or EntityId")

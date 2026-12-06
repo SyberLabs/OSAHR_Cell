@@ -124,7 +124,7 @@ def _check_recent_event_times(snapshot: RuntimeSnapshot, config: RuntimeConfig) 
         raise ReplayError("Snapshot recent event times are invalid")
     times = tuple(snapshot.recent_event_times)
     in_range = all(nonnegative_number(value) and value <= snapshot.last_event_time for value in times)
-    if not in_range or any(right < left for left, right in zip(times, times[1:])):
+    if not in_range or any(right < left for left, right in zip(times, times[1:], strict=False)):
         raise ReplayError("Snapshot recent event times are invalid")
     if len(times) > snapshot.event_index or len(times) > config.max_events_per_time_window:
         raise ReplayError("Snapshot recent event history exceeds configured limits")

@@ -1,6 +1,7 @@
 from dataclasses import replace
 import json
 import math
+from pathlib import Path
 
 import pytest
 
@@ -16,11 +17,11 @@ from benchmarks.ontology.model import (
 )
 
 
-def test_complete_transition_generator_and_rewritten_graphs():
+def test_complete_transition_generator_and_rewritten_graphs() -> None:
     assert check_generator(load_snapshot()) == {"states": 8, "transitions": 24, "passed": True}
 
 
-def test_gate_rejects_wrong_hazard_even_if_event_names_match():
+def test_gate_rejects_wrong_hazard_even_if_event_names_match() -> None:
     def broken_compiler(snapshot, state):
         model = compile_model(snapshot, state)
         rules = (replace(model.rules[0], hazard=Expr("2 * rate")), model.rules[1])
@@ -30,7 +31,7 @@ def test_gate_rejects_wrong_hazard_even_if_event_names_match():
         check_generator(load_snapshot(), broken_compiler)
 
 
-def test_incremental_occurrences_stay_equivalent_after_real_events():
+def test_incremental_occurrences_stay_equivalent_after_real_events() -> None:
     snapshot = load_snapshot()
     runtime = Runtime(compile_model(snapshot), root_seed=908)
     for _ in range(30):
@@ -39,13 +40,13 @@ def test_incremental_occurrences_stay_equivalent_after_real_events():
         assert runtime.step().event is not None
 
 
-def test_first_jump_against_analytic_oracle():
+def test_first_jump_against_analytic_oracle() -> None:
     report = check_first_jump(load_snapshot(), samples=256)
     assert all(engine["passed"] for engine in report["engines"].values())
 
 
 @pytest.mark.parametrize("engine", [DirectSSA, OSAHRRunner])
-def test_trace_replay_and_within_engine_reproducibility(engine):
+def test_trace_replay_and_within_engine_reproducibility(engine) -> None:
     snapshot = load_snapshot()
     first = measure(snapshot, engine, 345, 30)
     second = measure(snapshot, engine, 345, 30)
@@ -54,7 +55,7 @@ def test_trace_replay_and_within_engine_reproducibility(engine):
     assert first["simulation_time"] == second["simulation_time"]
 
 
-def test_absorption_and_no_spurious_repair():
+def test_absorption_and_no_spurious_repair() -> None:
     snapshot = load_snapshot()
     snapshot = replace(snapshot, routes=tuple(replace(r, failure=0.0, repair=0.0) for r in snapshot.routes))
     assert transitions(snapshot, snapshot.initial) == {}
@@ -63,7 +64,7 @@ def test_absorption_and_no_spurious_repair():
     assert check_generator(snapshot)["transitions"] == 0
 
 
-def test_projection_rejects_duplicate_and_missing_relations():
+def test_projection_rejects_duplicate_and_missing_relations() -> None:
     snapshot = load_snapshot()
     graph = compile_model(snapshot).graph
     edge = next(iter(graph.edges.values()))
@@ -78,7 +79,7 @@ def test_projection_rejects_duplicate_and_missing_relations():
         project_state(graph, snapshot)
 
 
-def test_projection_rejects_changed_endpoints():
+def test_projection_rejects_changed_endpoints() -> None:
     snapshot = load_snapshot()
     graph = compile_model(snapshot).graph
     route = next(v for v in graph.vertices.values() if v.type_id == "Route")
@@ -87,7 +88,7 @@ def test_projection_rejects_changed_endpoints():
         project_state(graph, snapshot)
 
 
-def test_replication_preserves_route_laws():
+def test_replication_preserves_route_laws() -> None:
     original = load_snapshot()
     scaled = replicate(original, 3)
     assert len(scaled.routes) == len(scaled.sites) == 9
@@ -110,14 +111,14 @@ def test_replication_preserves_route_laws():
     ("ex:repairRate 0.8", "ex:unknown 0.8"),
     ("ex:AB a ex:Route", "_:route a ex:Route"),
 ])
-def test_bad_ontology_is_rejected(tmp_path, old, new):
+def test_bad_ontology_is_rejected(tmp_path: Path, old, new) -> None:
     fixture = tmp_path / "bad.ttl"
     fixture.write_text(FIXTURE.read_text().replace(old, new, 1))
     with pytest.raises(ValueError):
         load_snapshot(fixture)
 
 
-def test_report_has_raw_timings_and_provenance():
+def test_report_has_raw_timings_and_provenance() -> None:
     result = run(copies=(1,), events=2, samples=128)
     assert result["claim_status"] == "development_probe_only"
     assert "osahr/runtime.py" in result["source"]["sha256"]
@@ -129,7 +130,7 @@ def test_report_has_raw_timings_and_provenance():
     json.dumps(result, allow_nan=False)
 
 
-def test_size_and_statistical_guardrails():
+def test_size_and_statistical_guardrails() -> None:
     snapshot = load_snapshot()
     with pytest.raises(ValueError):
         compile_model(snapshot, (True,))

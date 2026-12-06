@@ -7,7 +7,7 @@ from grokcell.tools import ToolRegistry
 from support import scored_surface
 
 
-def test_sequential_construction_commits_through_the_kernel(tmp_path: Path):
+def test_sequential_construction_commits_through_the_kernel(tmp_path: Path) -> None:
     surface = scored_surface("core.api", "app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     before = tools.call("surface.inspect", {})
@@ -50,7 +50,7 @@ def test_sequential_construction_commits_through_the_kernel(tmp_path: Path):
     assert final["components"] == ["core.api", "app.ui"]
 
 
-def test_park_refuses_unless_hold(tmp_path: Path):
+def test_park_refuses_unless_hold(tmp_path: Path) -> None:
     surface = scored_surface("app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     tools.call(
@@ -84,7 +84,7 @@ def test_park_refuses_unless_hold(tmp_path: Path):
     assert "dependency" in held["reason"]
 
 
-def test_park_at_hold_commits_when_deps_exist(tmp_path: Path):
+def test_park_at_hold_commits_when_deps_exist(tmp_path: Path) -> None:
     surface = scored_surface("core.api", "app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     tools.call(
@@ -127,7 +127,7 @@ def test_park_at_hold_commits_when_deps_exist(tmp_path: Path):
     assert inspect["hold_queue"] == 0
 
 
-def test_no_llm_in_surface_modules():
+def test_no_llm_in_surface_modules() -> None:
     from pathlib import Path as P
 
     root = P(__file__).resolve().parents[1] / "grokcell"

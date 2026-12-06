@@ -18,7 +18,7 @@ class EntityId:
         return f"{self.namespace:016x}:{self.counter:016x}"
 
     @classmethod
-    def parse(cls, value: str) -> "EntityId":
+    def parse(cls, value: str) -> EntityId:
         namespace, counter = value.split(":", 1)
         return cls(int(namespace, 16), int(counter, 16))
 

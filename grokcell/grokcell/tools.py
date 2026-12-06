@@ -1,7 +1,8 @@
 """Agent-facing tool ports. Recon and park. Not radio links."""
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from .messages import Message
 from .protocol import MCP_SCHEMA_VERSION, MOUTH_OWNER

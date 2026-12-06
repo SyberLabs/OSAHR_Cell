@@ -139,7 +139,8 @@ class RewriteEngine:
         validate_state_value(work_parameters)
         validate_state_value(work_memory)
         output_context = build_expression_context(
-            work_graph, post_match, parameters=work_parameters, memory=work_memory, time=time, delta_time=delta_time, extra=extra
+            work_graph, post_match, parameters=work_parameters, memory=work_memory,
+            time=time, delta_time=delta_time, extra=extra,
         )
         outputs = _outputs(work_boundary, rule, output_context, event_id=event_id, time=time, event_index=event_index)
 

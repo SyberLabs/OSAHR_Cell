@@ -78,7 +78,7 @@ _ALLOWED_NODES = (
 class Namespace(Mapping[str, Any]):
     """Read-only mapping that supports both item and attribute access."""
 
-    def __init__(self, data: Mapping[str, Any]):
+    def __init__(self, data: Mapping[str, Any]) -> None:
         self._data = data
 
     def __getitem__(self, key: str) -> Any:
@@ -147,7 +147,9 @@ class Expr:
         return (Expr, (self.source,))
 
     def evaluate(self, context: Mapping[str, Any]) -> Any:
-        safe_locals = {name: Namespace(value) if isinstance(value, Mapping) else value for name, value in context.items()}
+        safe_locals = {
+            name: Namespace(value) if isinstance(value, Mapping) else value for name, value in context.items()
+        }
         safe_globals = {"__builtins__": {}, **_ALLOWED_FUNCTIONS}
         try:
             return eval(self._code, safe_globals, safe_locals)

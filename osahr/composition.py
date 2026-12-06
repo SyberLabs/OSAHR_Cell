@@ -138,7 +138,8 @@ def _join_wires(
             raise ValidationError("A wire must connect compatible input/output directions")
         left_type = components[wire.left_component].graph.vertices[left.binding].type_id
         right_type = components[wire.right_component].graph.vertices[right.binding].type_id
-        if not (schema.is_vertex_compatible(left_type, right_type) or schema.is_vertex_compatible(right_type, left_type)):
+        compatible = schema.is_vertex_compatible(left_type, right_type)
+        if not (compatible or schema.is_vertex_compatible(right_type, left_type)):
             raise ValidationError(
                 f"Cannot identify incompatible interface types {left_type!r} and {right_type!r}"
             )

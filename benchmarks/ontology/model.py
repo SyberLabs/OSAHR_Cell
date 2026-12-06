@@ -118,7 +118,7 @@ def compile_model(snapshot: Snapshot, state: tuple[bool, ...] | None = None) -> 
         schema_id="ontology-route-control-v1")
     graph = Hypergraph(schema)
     sites = {uri: graph.add_vertex("Site", {"uri": uri}).entity_id for uri in snapshot.sites}
-    for route, up in zip(snapshot.routes, state):
+    for route, up in zip(snapshot.routes, state, strict=False):
         vertex = graph.add_vertex("Route", {
             "uri": route.uri, "source": route.source, "target": route.target,
             "up": up, "failure": route.failure, "repair": route.repair,

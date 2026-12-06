@@ -14,7 +14,7 @@ for path in (ROOT, REPO):
 
 
 @pytest.fixture(autouse=True)
-def isolate_grokcell_runtime_files(tmp_path, monkeypatch):
+def isolate_grokcell_runtime_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("grokcell.protocol.STATE_DIR", tmp_path / "default-state")
     monkeypatch.setattr("grokcell.protocol.FIDELITY_DIR", tmp_path / "default-fidelity")
     monkeypatch.setenv("GROKCELL_ACCEPTANCE_DIR", str(tmp_path / "acceptance"))

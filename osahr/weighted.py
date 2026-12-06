@@ -17,7 +17,8 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import dataclass
-from typing import Generic, Iterator, Sequence, TypeVar
+from typing import Generic, TypeVar
+from collections.abc import Iterator, Sequence
 
 K = TypeVar("K")
 
@@ -49,8 +50,8 @@ class _Node(Generic[K]):
     key: K
     weight: float
     priority: int
-    left: "_Node[K] | None" = None
-    right: "_Node[K] | None" = None
+    left: _Node[K] | None = None
+    right: _Node[K] | None = None
     subtree_total: float = 0.0
     subtree_size: int = 1
 

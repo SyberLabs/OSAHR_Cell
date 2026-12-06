@@ -6,7 +6,8 @@ import copy
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from .canonical import canonical_equal
 from .errors import AdaptationError
@@ -57,12 +58,12 @@ class AdaptiveParameter:
     def __post_init__(self) -> None:
         if not self.path or any(not part for part in self.path.split(".")):
             raise AdaptationError(f"Invalid adaptive parameter path {self.path!r}")
-        if self.constraint is ParameterConstraint.BOUNDED:
-            if self.lower is None or self.upper is None or self.lower > self.upper:
-                raise AdaptationError("Bounded parameters require lower <= upper")
-        if self.constraint is ParameterConstraint.PROBABILITY:
-            if self.lower is not None or self.upper is not None:
-                raise AdaptationError("Probability bounds are fixed to [0, 1]")
+        bounded = self.constraint is ParameterConstraint.BOUNDED
+        if bounded and (self.lower is None or self.upper is None or self.lower > self.upper):
+            raise AdaptationError("Bounded parameters require lower <= upper")
+        probability = self.constraint is ParameterConstraint.PROBABILITY
+        if probability and (self.lower is not None or self.upper is not None):
+            raise AdaptationError("Probability bounds are fixed to [0, 1]")
         if self.scope is not ParameterScope.GLOBAL and self.owner is None:
             raise AdaptationError(f"Scope {self.scope.value} requires an owner")
 

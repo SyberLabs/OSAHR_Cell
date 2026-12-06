@@ -17,7 +17,7 @@ TESTS_WEAK = "def test_always_passes():\n    assert True\n"
 
 
 @pytest.fixture(autouse=True)
-def allow_trusted_generated_code(tmp_path, monkeypatch):
+def allow_trusted_generated_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     for name in ("edge.weak", "edge.ping", "edge.crlf"):
         register_acceptance(tmp_path, name)
@@ -68,7 +68,7 @@ def _propose(
     )
 
 
-def test_artifact_acts_are_not_new_tools():
+def test_artifact_acts_are_not_new_tools() -> None:
     names = set(TOOL_SCHEMAS)
     assert "artifact.write" not in names
     assert "park.send" not in names
@@ -78,7 +78,7 @@ def test_artifact_acts_are_not_new_tools():
     assert "mutant.kill" not in names
 
 
-def test_admit_writes_module_and_tests(tmp_path: Path):
+def test_admit_writes_module_and_tests(tmp_path: Path) -> None:
     tools = ToolRegistry(_surface(tmp_path, "core.api"))
     _propose(tools, "core.api")
     drained = tools.call("bus.drain", {})
@@ -92,7 +92,7 @@ def test_admit_writes_module_and_tests(tmp_path: Path):
     assert "pong" in (root / "service.py").read_text(encoding="utf-8")
 
 
-def test_weak_suite_is_rejected_and_writes_nothing(tmp_path: Path):
+def test_weak_suite_is_rejected_and_writes_nothing(tmp_path: Path) -> None:
     tools = ToolRegistry(_surface(tmp_path))
     _propose(tools, "edge.weak", module=MODULE_PING, tests=TESTS_WEAK)
     drained = tools.call("bus.drain", {})
@@ -104,7 +104,7 @@ def test_weak_suite_is_rejected_and_writes_nothing(tmp_path: Path):
     assert not (tmp_path / "state" / "artifacts" / "edge.weak").exists()
 
 
-def test_generated_module_admits_when_tests_kill_mutants(tmp_path: Path):
+def test_generated_module_admits_when_tests_kill_mutants(tmp_path: Path) -> None:
     tools = ToolRegistry(_surface(tmp_path))
     _propose(tools, "edge.ping", module=MODULE_PING, tests=TESTS_PING, verified=False)
     drained = tools.call("bus.drain", {})
@@ -116,7 +116,7 @@ def test_generated_module_admits_when_tests_kill_mutants(tmp_path: Path):
     assert (root / "test_service.py").read_text(encoding="utf-8") == TESTS_PING
 
 
-def test_generated_crlf_bytes_are_tested_and_preserved(tmp_path: Path):
+def test_generated_crlf_bytes_are_tested_and_preserved(tmp_path: Path) -> None:
     tools = ToolRegistry(_surface(tmp_path))
     module = MODULE_PING.replace("\n", "\r\n")
     tests = TESTS_PING.replace("\n", "\r\n")
@@ -128,7 +128,7 @@ def test_generated_crlf_bytes_are_tested_and_preserved(tmp_path: Path):
     assert (root / "test_service.py").read_bytes() == tests.encode("utf-8")
 
 
-def test_missing_artifact_is_outcome_unknown(tmp_path: Path):
+def test_missing_artifact_is_outcome_unknown(tmp_path: Path) -> None:
     tools = ToolRegistry(_surface(tmp_path))
     _propose(tools, "ghost.mod")
     drained = tools.call("bus.drain", {})
@@ -139,7 +139,7 @@ def test_missing_artifact_is_outcome_unknown(tmp_path: Path):
     assert inspect["artifacts"] == []
 
 
-def test_artifacts_survive_reopen(tmp_path: Path):
+def test_artifacts_survive_reopen(tmp_path: Path) -> None:
     store, state = _scored(tmp_path, "core.api")
     first = GrokCellSurface.open(fidelity=store, state=state)
     tools = ToolRegistry(first)
@@ -158,7 +158,7 @@ def test_artifacts_survive_reopen(tmp_path: Path):
     assert after["artifacts"][0]["name"] == "core.api"
 
 
-def test_park_commit_writes_held_artifact(tmp_path: Path):
+def test_park_commit_writes_held_artifact(tmp_path: Path) -> None:
     tools = ToolRegistry(_surface(tmp_path, "core.api", "app.ui"))
     _propose(tools, "app.ui", depends_on=["core.api"])
     tools.call("bus.drain", {})
@@ -177,7 +177,7 @@ def test_park_commit_writes_held_artifact(tmp_path: Path):
     assert (tmp_path / "state" / "artifacts" / "app.ui" / "service.py").is_file()
 
 
-def test_park_file_acts_do_not_rewrite_g(tmp_path: Path):
+def test_park_file_acts_do_not_rewrite_g(tmp_path: Path) -> None:
     tools = ToolRegistry(_surface(tmp_path, "core.api"))
     _propose(tools, "core.api")
     tools.call("bus.drain", {})
@@ -206,7 +206,7 @@ def test_park_file_acts_do_not_rewrite_g(tmp_path: Path):
     assert leftover["core.api"] == "deleted"
 
 
-def test_park_refuses_file_act_without_artifact(tmp_path: Path):
+def test_park_refuses_file_act_without_artifact(tmp_path: Path) -> None:
     tools = ToolRegistry(_surface(tmp_path))
     refused = tools.call("park.request", {"act": "sign", "name": "core.api"})
     assert refused["decision"] == "refused"

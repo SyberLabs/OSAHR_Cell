@@ -7,10 +7,10 @@ import os
 import re
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from collections.abc import Iterator
 
 from osahr import RuntimeConfig, load_checkpoint, save_checkpoint
 
@@ -31,7 +31,7 @@ class _StateLock:
         self.path = path
         self.handle = None
 
-    def __enter__(self) -> "_StateLock":
+    def __enter__(self) -> _StateLock:
         handle = self.path.open("a+b")
         handle.seek(0, os.SEEK_END)
         if handle.tell() == 0:
@@ -92,7 +92,7 @@ class SurfaceSnapshot:
         }
 
     @classmethod
-    def from_json(cls, payload: dict) -> "SurfaceSnapshot":
+    def from_json(cls, payload: dict) -> SurfaceSnapshot:
         if not isinstance(payload, dict):
             raise ValueError("invalid grokcell surface snapshot")
         if payload.get("version") != protocol.SURFACE_VERSION:
@@ -145,7 +145,7 @@ class SnapshotStore:
         self._process_lock: _StateLock | None = None
 
     @classmethod
-    def load(cls, root: Path | None = None) -> "SnapshotStore":
+    def load(cls, root: Path | None = None) -> SnapshotStore:
         if root is not None:
             return cls(Path(root))
         env = os.environ.get("GROKCELL_STATE_DIR")
@@ -211,9 +211,7 @@ class SnapshotStore:
             return True
         legacy_kernel = self.kernel_path.is_file()
         legacy_surface = self.surface_path.is_file()
-        if legacy_kernel != legacy_surface:
-            return True
-        return False
+        return legacy_kernel != legacy_surface
 
     def _revision(self) -> str | None:
         if self.current_path.is_file():
@@ -288,10 +286,8 @@ class SnapshotStore:
                 )
             )
             for legacy_path in (self.kernel_path, self.surface_path):
-                try:
+                with suppress(OSError):
                     legacy_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
             self._prune_generations(
                 previous | {kernel_path.name, surface_path.name}
             )
@@ -358,10 +354,8 @@ class SnapshotStore:
         for pattern in ("kernel-*.osahr.gz", "surface-*.json"):
             for path in self.root.glob(pattern):
                 if path.name not in keep:
-                    try:
+                    with suppress(OSError):
                         path.unlink()
-                    except OSError:
-                        pass
 
     @staticmethod
     def _digest(path: Path) -> str:

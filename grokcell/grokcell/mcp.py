@@ -38,7 +38,7 @@ class McpServer:
 
     def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
         method = str(message.get("method") or "")
-        msg_id = message["id"] if "id" in message else None
+        msg_id = message.get("id")
         if msg_id is None:
             return None
         if not method:

@@ -4,7 +4,7 @@ import json
 from .compare import run
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Correctness-gated ontology execution probe")
     parser.add_argument("--copies", type=int, nargs="+", default=[1, 4, 16])
     parser.add_argument("--events", type=int, default=100)

@@ -27,7 +27,7 @@ def _request(method: str, *, msg_id: int = 1, params: dict | None = None) -> dic
     return message
 
 
-def test_mcp_lists_exactly_the_existing_tool_names(tmp_path: Path):
+def test_mcp_lists_exactly_the_existing_tool_names(tmp_path: Path) -> None:
     listed = _server(tmp_path).handle(_request("tools/list", params={}))
     assert listed is not None
     names = [item["name"] for item in listed["result"]["tools"]]
@@ -37,7 +37,7 @@ def test_mcp_lists_exactly_the_existing_tool_names(tmp_path: Path):
     assert "http.post" not in names
 
 
-def test_mcp_initialize_declares_tools_capability(tmp_path: Path):
+def test_mcp_initialize_declares_tools_capability(tmp_path: Path) -> None:
     response = _server(tmp_path).handle(
         _request(
             "initialize",
@@ -55,14 +55,14 @@ def test_mcp_initialize_declares_tools_capability(tmp_path: Path):
     assert "protocolVersion" in result
 
 
-def test_mcp_initialized_notification_has_no_response(tmp_path: Path):
+def test_mcp_initialized_notification_has_no_response(tmp_path: Path) -> None:
     response = _server(tmp_path).handle(
         {"jsonrpc": "2.0", "method": "notifications/initialized"}
     )
     assert response is None
 
 
-def test_mcp_tools_call_wraps_the_existing_registry(tmp_path: Path):
+def test_mcp_tools_call_wraps_the_existing_registry(tmp_path: Path) -> None:
     server = _server(tmp_path)
     posted = server.handle(
         _request(
@@ -100,7 +100,7 @@ def test_mcp_tools_call_wraps_the_existing_registry(tmp_path: Path):
     assert snapshot["components"] == []
 
 
-def test_mcp_unknown_tool_is_a_protocol_error(tmp_path: Path):
+def test_mcp_unknown_tool_is_a_protocol_error(tmp_path: Path) -> None:
     response = _server(tmp_path).handle(
         _request(
             "tools/call",
@@ -113,13 +113,13 @@ def test_mcp_unknown_tool_is_a_protocol_error(tmp_path: Path):
     assert "runner.score" in response["error"]["message"]
 
 
-def test_mcp_unknown_method_is_method_not_found(tmp_path: Path):
+def test_mcp_unknown_method_is_method_not_found(tmp_path: Path) -> None:
     response = _server(tmp_path).handle(_request("tools/invent"))
     assert response is not None
     assert response["error"]["code"] == -32601
 
 
-def test_mcp_stdio_roundtrip_initialize_and_list(tmp_path: Path):
+def test_mcp_stdio_roundtrip_initialize_and_list(tmp_path: Path) -> None:
     grokcell_root = Path(__file__).resolve().parents[1]
     repo_root = grokcell_root.parent
     env = os.environ.copy()

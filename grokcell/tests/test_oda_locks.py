@@ -4,7 +4,7 @@ from grokcell.surface import GrokCellSurface
 from grokcell.tools import ToolRegistry
 
 
-def test_spawn_registers_an_owner_without_rewriting_g():
+def test_spawn_registers_an_owner_without_rewriting_g() -> None:
     surface = GrokCellSurface.open()
     tools = ToolRegistry(surface)
     before = tools.call("surface.inspect", {})
@@ -38,7 +38,7 @@ def test_spawn_registers_an_owner_without_rewriting_g():
     assert "assemble-component" in inspect["rule_ids"]
 
 
-def test_duplicate_spawn_is_rejected():
+def test_duplicate_spawn_is_rejected() -> None:
     surface = GrokCellSurface.open()
     tools = ToolRegistry(surface)
     first = tools.call("oda.spawn", {"bot_name": "edge-sensor"})
@@ -51,7 +51,7 @@ def test_duplicate_spawn_is_rejected():
     assert inspect["bots_spawned"] == 1
 
 
-def test_attach_skill_on_a_spawned_owner():
+def test_attach_skill_on_a_spawned_owner() -> None:
     surface = GrokCellSurface.open()
     tools = ToolRegistry(surface)
     tools.call("oda.spawn", {"bot_name": "edge-sensor", "job": "anlf"})
@@ -72,7 +72,7 @@ def test_attach_skill_on_a_spawned_owner():
     assert "grokcell-recon" in inspect["skills"]["MOUTH"]
 
 
-def test_attach_skill_unknown_owner_is_refused():
+def test_attach_skill_unknown_owner_is_refused() -> None:
     surface = GrokCellSurface.open()
     tools = ToolRegistry(surface)
     attached = tools.call(

@@ -22,7 +22,7 @@ from support import register_acceptance, scored_surface
 
 
 @pytest.fixture(autouse=True)
-def operator_contracts_for_generated_test_cases(tmp_path):
+def operator_contracts_for_generated_test_cases(tmp_path: Path) -> None:
     for name in (
         "edge.broken", "edge.invalid", "edge.generated", "edge.rewriter", "edge.syntax",
     ):
@@ -57,7 +57,7 @@ def propose(tools: ToolRegistry, *, name: str, tests: str) -> dict:
     )
 
 
-def test_payload_and_inspection_cannot_mutate_a_held_message(tmp_path: Path):
+def test_payload_and_inspection_cannot_mutate_a_held_message(tmp_path: Path) -> None:
     surface = scored_surface("app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     dependencies = ["core.api"]
@@ -95,7 +95,7 @@ def test_payload_and_inspection_cannot_mutate_a_held_message(tmp_path: Path):
     "name",
     ["", "../escape", "..\\escape", "a/b", "Upper", "trailing.", "con"],
 )
-def test_invalid_component_names_are_rejected_before_queueing(tmp_path: Path, name: str):
+def test_invalid_component_names_are_rejected_before_queueing(tmp_path: Path, name: str) -> None:
     tools = ToolRegistry(isolated_surface(tmp_path))
     result = tools.call(
         "bus.post",
@@ -114,7 +114,7 @@ def test_invalid_component_names_are_rejected_before_queueing(tmp_path: Path, na
     assert tools.call("surface.inspect", {})["queued"] == 0
 
 
-def test_partial_payload_artifact_is_rejected_before_queueing(tmp_path: Path):
+def test_partial_payload_artifact_is_rejected_before_queueing(tmp_path: Path) -> None:
     tools = ToolRegistry(isolated_surface(tmp_path))
     result = tools.call(
         "bus.post",
@@ -134,7 +134,7 @@ def test_partial_payload_artifact_is_rejected_before_queueing(tmp_path: Path):
     assert result["reason"] == "invalid_payload"
 
 
-def test_unverified_broken_baseline_cannot_be_admitted(tmp_path: Path, monkeypatch):
+def test_unverified_broken_baseline_cannot_be_admitted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     tools = ToolRegistry(isolated_surface(tmp_path))
     assert propose(tools, name="edge.broken", tests="def test_nope():\n    assert False\n")[
@@ -146,7 +146,7 @@ def test_unverified_broken_baseline_cannot_be_admitted(tmp_path: Path, monkeypat
     assert tools.call("surface.inspect", {})["components"] == []
 
 
-def test_collection_failure_is_not_a_killed_mutant(tmp_path: Path, monkeypatch):
+def test_collection_failure_is_not_a_killed_mutant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     tools = ToolRegistry(isolated_surface(tmp_path))
     propose(tools, name="edge.invalid", tests="def broken(:\n")
@@ -155,7 +155,7 @@ def test_collection_failure_is_not_a_killed_mutant(tmp_path: Path, monkeypatch):
     assert result["reason"] == "runner_infrastructure"
 
 
-def test_runner_reports_missing_pytest_and_timeout(tmp_path: Path, monkeypatch):
+def test_runner_reports_missing_pytest_and_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     suite = tmp_path / "suite"
     suite.mkdir()
     (suite / "test_wait.py").write_text(
@@ -170,7 +170,7 @@ def test_runner_reports_missing_pytest_and_timeout(tmp_path: Path, monkeypatch):
     assert missing.outcome is RunOutcome.INFRA_ERROR
 
 
-def test_unbound_registry_cannot_call_any_mutator(tmp_path: Path):
+def test_unbound_registry_cannot_call_any_mutator(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     surface.post(
         Message(
@@ -194,7 +194,7 @@ def test_unbound_registry_cannot_call_any_mutator(tmp_path: Path):
     assert surface.inspect() == before
 
 
-def test_vault_notes_stay_under_the_configured_root(tmp_path: Path):
+def test_vault_notes_stay_under_the_configured_root(tmp_path: Path) -> None:
     first = ConstraintVault({}, root=tmp_path / "one")
     second = ConstraintVault({}, root=tmp_path / "two")
     first_path = first.record_note(status="reject", reason="one", message_id="m-0001")
@@ -205,7 +205,7 @@ def test_vault_notes_stay_under_the_configured_root(tmp_path: Path):
     assert second_path.read_text(encoding="utf-8").endswith("two\n")
 
 
-def test_storage_rejects_aliases_partial_artifacts_and_tampering(tmp_path: Path):
+def test_storage_rejects_aliases_partial_artifacts_and_tampering(tmp_path: Path) -> None:
     fidelity = FidelityStore(tmp_path / "fidelity")
     artifacts = ArtifactStore(tmp_path / "artifacts")
     with pytest.raises(ValueError, match="invalid_component_name"):
@@ -230,7 +230,7 @@ def test_storage_rejects_aliases_partial_artifacts_and_tampering(tmp_path: Path)
     assert refused["reason"] == "artifact_modified"
 
 
-def test_artifact_paths_and_hashes_are_platform_independent(tmp_path: Path):
+def test_artifact_paths_and_hashes_are_platform_independent(tmp_path: Path) -> None:
     source = "VALUE = 1\n"
     artifact = Artifact(
         name="edge.nested",
@@ -246,7 +246,7 @@ def test_artifact_paths_and_hashes_are_platform_independent(tmp_path: Path):
     assert suite_hash(destination) == artifact.digest()
 
 
-def test_invalid_utf8_artifact_is_reported_as_modified(tmp_path: Path):
+def test_invalid_utf8_artifact_is_reported_as_modified(tmp_path: Path) -> None:
     artifact = Artifact(
         name="edge.bytes",
         files={"service.py": "VALUE = 1\n"},
@@ -261,7 +261,7 @@ def test_invalid_utf8_artifact_is_reported_as_modified(tmp_path: Path):
     assert refused["reason"] == "artifact_modified"
 
 
-def test_generated_python_requires_explicit_unsafe_opt_in(tmp_path: Path, monkeypatch):
+def test_generated_python_requires_explicit_unsafe_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", raising=False)
     tools = ToolRegistry(isolated_surface(tmp_path))
     propose(
@@ -276,8 +276,8 @@ def test_generated_python_requires_explicit_unsafe_opt_in(tmp_path: Path, monkey
 
 def test_runner_cannot_validate_different_bytes_than_are_committed(
     tmp_path: Path,
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     tools = ToolRegistry(isolated_surface(tmp_path))
     propose(
@@ -295,7 +295,7 @@ def test_runner_cannot_validate_different_bytes_than_are_committed(
     assert tools.call("surface.inspect", {})["components"] == []
 
 
-def test_invalid_module_is_a_rejection_not_a_poisoned_queue(tmp_path: Path, monkeypatch):
+def test_invalid_module_is_a_rejection_not_a_poisoned_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     tools = ToolRegistry(isolated_surface(tmp_path))
     tools.call(
@@ -319,7 +319,7 @@ def test_invalid_module_is_a_rejection_not_a_poisoned_queue(tmp_path: Path, monk
     assert tools.call("surface.inspect", {})["queued"] == 0
 
 
-def test_unresolved_dependency_does_not_execute_payload(tmp_path: Path, monkeypatch):
+def test_unresolved_dependency_does_not_execute_payload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tools = ToolRegistry(isolated_surface(tmp_path))
     monkeypatch.setattr(
         "grokcell.bus.run_path",
@@ -344,7 +344,7 @@ def test_unresolved_dependency_does_not_execute_payload(tmp_path: Path, monkeypa
     assert result["status"] == "hold_unresolved"
 
 
-def test_surface_snapshot_rejects_duplicate_or_inconsistent_message_ids():
+def test_surface_snapshot_rejects_duplicate_or_inconsistent_message_ids() -> None:
     message = Message(
         source_owner="MOUTH",
         kind="oda.spawn",
@@ -360,7 +360,7 @@ def test_surface_snapshot_rejects_duplicate_or_inconsistent_message_ids():
         SurfaceSnapshot.from_json(payload)
 
 
-def test_spawn_owner_requires_an_exact_identifier(tmp_path: Path):
+def test_spawn_owner_requires_an_exact_identifier(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     refused = surface.spawn_owner(bot_name=" edge ")
     assert refused["decision"] == "refused"
@@ -370,8 +370,8 @@ def test_spawn_owner_requires_an_exact_identifier(tmp_path: Path):
 
 def test_failed_persist_rolls_back_runtime_queue_audit_and_artifact(
     tmp_path: Path,
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     surface = scored_surface("core.api", "app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     for name in ("core.api", "app.ui"):
@@ -406,7 +406,7 @@ def test_failed_persist_rolls_back_runtime_queue_audit_and_artifact(
     assert not (tmp_path / "state" / "artifacts" / "app.ui").exists()
 
 
-def test_multiple_admits_preserve_prior_audit_events(tmp_path: Path):
+def test_multiple_admits_preserve_prior_audit_events(tmp_path: Path) -> None:
     surface = scored_surface("core.api", "app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     prior = []
@@ -430,7 +430,7 @@ def test_multiple_admits_preserve_prior_audit_events(tmp_path: Path):
     assert [record.event_index for record in prior] == [1, 2, 3, 4]
 
 
-def test_snapshot_manifest_detects_tampering_and_prunes_old_generations(tmp_path: Path):
+def test_snapshot_manifest_detects_tampering_and_prunes_old_generations(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     for name in ("edge-one", "edge-two", "edge-three"):
         assert surface.spawn_owner(bot_name=name)["decision"] == "accepted"
@@ -449,7 +449,7 @@ def test_snapshot_manifest_detects_tampering_and_prunes_old_generations(tmp_path
         )
 
 
-def test_snapshot_manifest_rejects_non_uuid_generation(tmp_path: Path):
+def test_snapshot_manifest_rejects_non_uuid_generation(tmp_path: Path) -> None:
     store = SnapshotStore(tmp_path / "state")
     store.current_path.write_text(
         json.dumps(
@@ -468,16 +468,14 @@ def test_snapshot_manifest_rejects_non_uuid_generation(tmp_path: Path):
         store.load_pair()
 
 
-def test_snapshot_store_rejects_concurrent_lock_holder(tmp_path: Path):
+def test_snapshot_store_rejects_concurrent_lock_holder(tmp_path: Path) -> None:
     first = SnapshotStore(tmp_path / "state")
     second = SnapshotStore(tmp_path / "state")
-    with first.locked():
-        with pytest.raises(RuntimeError, match="locked by another writer"):
-            with second.locked():
-                pass
+    with first.locked(), pytest.raises(RuntimeError, match="locked by another writer"), second.locked():
+        pass
 
 
-def test_snapshot_store_rejects_stale_writer(tmp_path: Path):
+def test_snapshot_store_rejects_stale_writer(tmp_path: Path) -> None:
     first = SnapshotStore(tmp_path / "state")
     second = SnapshotStore(tmp_path / "state")
     assert first.load_pair() is None
@@ -490,7 +488,7 @@ def test_snapshot_store_rejects_stale_writer(tmp_path: Path):
         second.save(runtime, surface)
 
 
-def test_missing_current_never_falls_back_after_generation_save(tmp_path: Path):
+def test_missing_current_never_falls_back_after_generation_save(tmp_path: Path) -> None:
     store = SnapshotStore(tmp_path / "state")
     assert store.load_pair() is None
     store.save(
@@ -523,7 +521,7 @@ def test_complete_legacy_pair_survives_orphaned_migration_generation(
         store.load_pair()
 
 
-def test_same_surface_concurrent_owner_registration_is_atomic(tmp_path: Path):
+def test_same_surface_concurrent_owner_registration_is_atomic(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     with ThreadPoolExecutor(max_workers=8) as executor:
         results = list(
@@ -537,7 +535,7 @@ def test_same_surface_concurrent_owner_registration_is_atomic(tmp_path: Path):
     assert surface.owners().count("edge-concurrent") == 1
 
 
-def test_same_surface_concurrent_skill_updates_do_not_get_lost(tmp_path: Path):
+def test_same_surface_concurrent_skill_updates_do_not_get_lost(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     assert surface.spawn_owner(bot_name="edge-skills")["decision"] == "accepted"
     names = [f"skill-{index}" for index in range(8)]

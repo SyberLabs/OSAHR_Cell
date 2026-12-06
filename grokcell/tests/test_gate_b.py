@@ -33,14 +33,14 @@ def _propose(tools: ToolRegistry, name: str, *, depends_on: list[str] | None = N
     )
 
 
-def test_snapshot_is_not_a_bot_tool():
+def test_snapshot_is_not_a_bot_tool() -> None:
     names = set(TOOL_SCHEMAS)
     assert "snapshot.save" not in names
     assert "snapshot.load" not in names
     assert "state.write" not in names
 
 
-def test_open_without_snapshot_is_a_fresh_empty_cell(tmp_path: Path):
+def test_open_without_snapshot_is_a_fresh_empty_cell(tmp_path: Path) -> None:
     store, state = _scored(tmp_path, "core.api")
     surface = GrokCellSurface.open(fidelity=store, state=state)
     inspect = ToolRegistry(surface).call("surface.inspect", {})
@@ -51,7 +51,7 @@ def test_open_without_snapshot_is_a_fresh_empty_cell(tmp_path: Path):
     assert inspect["event_index"] == 0
 
 
-def test_admit_survives_a_new_open_on_the_same_state_dir(tmp_path: Path):
+def test_admit_survives_a_new_open_on_the_same_state_dir(tmp_path: Path) -> None:
     store, state = _scored(tmp_path, "core.api")
     first = GrokCellSurface.open(fidelity=store, state=state)
     tools = ToolRegistry(first)
@@ -70,7 +70,7 @@ def test_admit_survives_a_new_open_on_the_same_state_dir(tmp_path: Path):
     assert after["owners"] == before["owners"]
 
 
-def test_held_queue_survives_reopen(tmp_path: Path):
+def test_held_queue_survives_reopen(tmp_path: Path) -> None:
     store, state = _scored(tmp_path, "app.ui")
     first = GrokCellSurface.open(fidelity=store, state=state)
     tools = ToolRegistry(first)
@@ -89,7 +89,7 @@ def test_held_queue_survives_reopen(tmp_path: Path):
     assert resumed["components"] == []
 
 
-def test_undrained_queue_survives_reopen(tmp_path: Path):
+def test_undrained_queue_survives_reopen(tmp_path: Path) -> None:
     store, state = _scored(tmp_path, "core.api")
     first = GrokCellSurface.open(fidelity=store, state=state)
     tools = ToolRegistry(first)
@@ -107,7 +107,7 @@ def test_undrained_queue_survives_reopen(tmp_path: Path):
     assert resumed.call("surface.inspect", {})["components"] == ["core.api"]
 
 
-def test_spawned_owner_and_skills_survive_reopen(tmp_path: Path):
+def test_spawned_owner_and_skills_survive_reopen(tmp_path: Path) -> None:
     store, state = _scored(tmp_path)
     first = GrokCellSurface.open(fidelity=store, state=state)
     tools = ToolRegistry(first)
@@ -130,7 +130,7 @@ def test_spawned_owner_and_skills_survive_reopen(tmp_path: Path):
     assert after["state_hash"] == before["state_hash"]
 
 
-def test_park_after_reopen_still_commits_through_dpo(tmp_path: Path):
+def test_park_after_reopen_still_commits_through_dpo(tmp_path: Path) -> None:
     store, state = _scored(tmp_path, "core.api", "app.ui")
     first = GrokCellSurface.open(fidelity=store, state=state)
     tools = ToolRegistry(first)
@@ -154,7 +154,7 @@ def test_park_after_reopen_still_commits_through_dpo(tmp_path: Path):
     assert inspect["hold_queue"] == 0
 
 
-def test_incomplete_snapshot_fail_closes(tmp_path: Path):
+def test_incomplete_snapshot_fail_closes(tmp_path: Path) -> None:
     store, state = _scored(tmp_path)
     state.mkdir(parents=True)
     (state / "kernel.osahr.gz").write_bytes(b"not-a-checkpoint")

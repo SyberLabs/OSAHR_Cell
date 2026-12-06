@@ -126,9 +126,7 @@ class Model:
     hash: str = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.graph, Hypergraph) or not isinstance(
-            self.boundary, BoundaryState
-        ):
+        if not isinstance(self.graph, Hypergraph) or not isinstance(self.boundary, BoundaryState):
             raise ValidationError("Model graph and boundary have invalid types")
         self.graph = copy.deepcopy(self.graph)
         self.boundary = copy.deepcopy(self.boundary)
@@ -150,26 +148,20 @@ class Model:
                     raise ValidationError(f"Rule {rule.rule_id!r} hash is stale")
             for template in self.rule_templates:
                 if stable_hash(template.prototype.to_canonical()) != template.prototype.hash:
-                    raise ValidationError(
-                        f"Rule template {template.template_id!r} prototype hash is stale"
-                    )
+                    raise ValidationError(f"Rule template {template.template_id!r} prototype hash is stale")
         except (TypeError, ValueError) as exc:
             raise ValidationError("Model contains non-canonical authoritative state") from exc
-        rule_ids = [rule.rule_id for rule in self.rules]
-        if len(rule_ids) != len(set(rule_ids)):
+        if len({rule.rule_id for rule in self.rules}) != len(self.rules):
             raise ValidationError("Duplicate rule IDs")
-        template_ids = [template.template_id for template in self.rule_templates]
-        if len(template_ids) != len(set(template_ids)):
+        if len({template.template_id for template in self.rule_templates}) != len(self.rule_templates):
             raise ValidationError("Duplicate rule template IDs")
         self.boundary.validate(set(self.graph.vertices))
         for handle in self.boundary.handles.values():
-            if handle.binding is not None:
-                vertex_type = self.graph.vertices[handle.binding].type_id
-                if not self.graph.schema.is_vertex_compatible(vertex_type, handle.interface_type):
-                    raise ValidationError(
-                        f"Boundary {handle.handle_id!r} expects {handle.interface_type}, "
-                        f"got {vertex_type}"
-                    )
+            if handle.binding is None:
+                continue
+            vertex_type, expected = self.graph.vertices[handle.binding].type_id, handle.interface_type
+            if not self.graph.schema.is_vertex_compatible(vertex_type, expected):
+                raise ValidationError(f"Boundary {handle.handle_id!r} expects {expected}, got {vertex_type}")
         AdaptiveRegistry(self.adaptive_parameters).validate(self.parameters)
         object.__setattr__(self, "hash", stable_hash(self.to_canonical()))
 

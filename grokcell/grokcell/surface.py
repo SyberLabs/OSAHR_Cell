@@ -4,7 +4,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, TypeVar
+from typing import TypeVar
+from collections.abc import Callable
 
 from osahr import RuntimeConfig
 
@@ -22,6 +23,7 @@ from .messages import DrainItem, Message, PostAck, validate_owner_name
 from .protocol import MOUTH_OWNER, SURFACE_VERSION
 from .snapshot import SnapshotStore, SurfaceSnapshot
 from .vault import ConstraintVault
+import contextlib
 
 Result = TypeVar("Result")
 
@@ -44,7 +46,7 @@ class GrokCellSurface:
         vault: ConstraintVault | None = None,
         fidelity: FidelityStore | None = None,
         state: Path | None = None,
-    ) -> "GrokCellSurface":
+    ) -> GrokCellSurface:
         loaded = vault if vault is not None else ConstraintVault.load()
         scores = fidelity if fidelity is not None else FidelityStore.load()
         store = SnapshotStore.load(state)
@@ -121,10 +123,8 @@ class GrokCellSurface:
                 self.held = held
                 self.seq = seq
                 self.inject_seq = inject_seq
-                try:
+                with contextlib.suppress(OSError):
                     self.artifacts.prune_except(artifact_names)
-                except OSError:
-                    pass
                 raise
 
     def post(self, message: Message) -> PostAck:

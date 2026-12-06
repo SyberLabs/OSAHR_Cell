@@ -16,7 +16,8 @@ import copy
 import heapq
 import math
 from collections import deque
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from .adaptive import AdaptiveRegistry
 from .boundary import (
@@ -885,7 +886,7 @@ class Runtime:
         snapshot: RuntimeSnapshot,
         *,
         config: RuntimeConfig | None = None,
-    ) -> "Runtime":
+    ) -> Runtime:
         from .snapshot_restore import restore_runtime
 
         runtime: Runtime = restore_runtime(cls, model, snapshot, config=config)
@@ -899,7 +900,7 @@ class Runtime:
         records: Iterable[EventRecord],
         *,
         config: RuntimeConfig | None = None,
-    ) -> "Runtime":
+    ) -> Runtime:
         runtime = cls.from_snapshot(model, initial_snapshot, config=config)
         runtime.pending_internal = None
         runtime._pending_integrity = None

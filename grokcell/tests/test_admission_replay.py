@@ -15,7 +15,7 @@ from osahr import Runtime
 
 
 @pytest.mark.parametrize("names", [("core.api",), ("core.api", "app.ui")])
-def test_admissions_replay_to_authoritative_state(names):
+def test_admissions_replay_to_authoritative_state(names) -> None:
     runtime = build_runtime()
     initial = runtime.snapshot()
     for seq, name in enumerate(names, start=1):
@@ -26,7 +26,7 @@ def test_admissions_replay_to_authoritative_state(names):
     assert graph_component_names(replayed) == list(names)
 
 
-def test_membership_order_is_derived_from_graph_after_restore():
+def test_membership_order_is_derived_from_graph_after_restore() -> None:
     runtime = build_runtime()
     for seq, name in enumerate(("z.first", "a.second"), start=1):
         licensed_assemble(runtime, name=name, constraint="critical_module", seq=seq)
@@ -34,7 +34,7 @@ def test_membership_order_is_derived_from_graph_after_restore():
     assert graph_component_names(restored) == ["z.first", "a.second"]
 
 
-def test_legacy_cache_is_not_authoritative_or_rewritten():
+def test_legacy_cache_is_not_authoritative_or_rewritten() -> None:
     runtime = build_runtime()
     licensed_assemble(runtime, name="z.first", constraint="critical_module", seq=1)
     # A historical checkpoint may still contain the old redundant cache.

@@ -10,7 +10,8 @@ the base match.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from .canonical import canonical_equal
 from .graph import GraphDelta, Hypergraph
@@ -42,7 +43,7 @@ class RuleDependencySignature:
         )
 
     @classmethod
-    def compile(cls, rule: Rule) -> "RuleDependencySignature":
+    def compile(cls, rule: Rule) -> RuleDependencySignature:
         expressions = [rule.hazard]
         if rule.guard is not None:
             expressions.append(rule.guard)
