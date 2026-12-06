@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import copy
-import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
 
 from .canonical import validate_state_value
+from .checks import nonnegative_int, nonnegative_number
 from .errors import ValidationError
 from .ids import EntityId
 from .schema import AttributeSpec
@@ -104,20 +104,11 @@ class ExternalEvent:
     payload: dict[str, Any] = field(compare=False, default_factory=dict)
 
     def __post_init__(self) -> None:
-        if (
-            isinstance(self.simulation_time, bool)
-            or not isinstance(self.simulation_time, (int, float))
-            or not math.isfinite(self.simulation_time)
-            or self.simulation_time < 0.0
-        ):
+        if not nonnegative_number(self.simulation_time):
             raise ValidationError("External event time must be finite and non-negative")
         if not isinstance(self.source_namespace, str) or not self.source_namespace:
             raise ValidationError("External event source namespace cannot be empty")
-        if (
-            isinstance(self.source_sequence, bool)
-            or not isinstance(self.source_sequence, int)
-            or self.source_sequence < 0
-        ):
+        if not nonnegative_int(self.source_sequence):
             raise ValidationError("External event source sequence must be non-negative")
         if not isinstance(self.event_id, str) or not self.event_id:
             raise ValidationError("External event ID cannot be empty")
@@ -142,13 +133,8 @@ class OutputEvent:
         if (
             not isinstance(self.event_id, str)
             or not self.event_id
-            or isinstance(self.simulation_time, bool)
-            or not isinstance(self.simulation_time, (int, float))
-            or not math.isfinite(self.simulation_time)
-            or self.simulation_time < 0.0
-            or isinstance(self.event_index, bool)
-            or not isinstance(self.event_index, int)
-            or self.event_index < 0
+            or not nonnegative_number(self.simulation_time)
+            or not nonnegative_int(self.event_index)
             or not isinstance(self.source_handle, str)
             or not self.source_handle
             or not isinstance(self.event_type, str)

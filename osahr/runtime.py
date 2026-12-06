@@ -25,6 +25,7 @@ from .boundary import (
     OutputEvent,
 )
 from .canonical import stable_hash, validate_state_value
+from .checks import nonnegative_int
 from .commit import (
     fire_internal,
     process_external,
@@ -46,9 +47,13 @@ from .rng import RandomDraw, RandomStreams
 from .runtime_state import (
     EnabledOccurrence,
     PendingInternalEvent,
-    PlanCheckpoint as _PlanCheckpoint,
     RuntimeSnapshot,
     ScheduledAdaptation,
+)
+from .runtime_state import (
+    PlanCheckpoint as _PlanCheckpoint,
+)
+from .runtime_state import (
     StepCheckpoint as _StepCheckpoint,
 )
 from .schedulers import (
@@ -70,9 +75,7 @@ class Runtime:
         config: RuntimeConfig | None = None,
     ) -> None:
         if (
-            isinstance(root_seed, bool)
-            or not isinstance(root_seed, int)
-            or root_seed < 0
+            not nonnegative_int(root_seed)
             or root_seed >= 1 << 128
         ):
             raise ValueError("root_seed must be an unsigned 128-bit integer")

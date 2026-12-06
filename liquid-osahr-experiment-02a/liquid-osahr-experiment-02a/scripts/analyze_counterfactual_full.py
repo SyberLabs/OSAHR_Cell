@@ -1,13 +1,14 @@
 from __future__ import annotations
 from pathlib import Path
-import json, math
+import json, math, sys
 import numpy as np
 import pandas as pd
 from liquid_osahr02a.counterfactual import analyze_study, policy_effect_table
 
 ROOT=Path(__file__).resolve().parents[1]
 ART=ROOT/'artifacts'
-df=pd.read_csv(ART/'counterfactual_release_full.csv')
+# Default input is the full release; pass counterfactual_release.csv to analyze the first release only.
+df=pd.read_csv(ART/(sys.argv[1] if len(sys.argv)>1 else 'counterfactual_release_full.csv'))
 
 metrics=['goal_utility_ratio','critical_success_rate','mean_latency','energy','events','outages','handovers','reroutes']
 summary={}

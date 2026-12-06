@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any, Mapping
 
 from .canonical import canonical_equal, validate_state_value
+from .checks import nonnegative_int, nonnegative_number
 from .errors import MetaRewriteError
 from .pattern import Rule
 
@@ -143,18 +144,9 @@ class MetaRuleEvent:
     bindings: Mapping[str, Any] = field(default_factory=dict, compare=False)
 
     def __post_init__(self) -> None:
-        if (
-            isinstance(self.simulation_time, bool)
-            or not isinstance(self.simulation_time, (int, float))
-            or self.simulation_time < 0.0
-            or not math.isfinite(self.simulation_time)
-        ):
+        if not nonnegative_number(self.simulation_time):
             raise MetaRewriteError("Meta-rule event time must be finite and nonnegative")
-        if (
-            isinstance(self.source_sequence, bool)
-            or not isinstance(self.source_sequence, int)
-            or self.source_sequence < 0
-        ):
+        if not nonnegative_int(self.source_sequence):
             raise MetaRewriteError("Meta-rule source sequence must be nonnegative")
         if not isinstance(self.event_id, str) or not self.event_id:
             raise MetaRewriteError("Meta-rule event ID cannot be empty")

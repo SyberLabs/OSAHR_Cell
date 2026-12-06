@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Mapping
 
+from .checks import nonnegative_int
 from .errors import HazardBoundError, ResourceLimitError, SchedulerError
 from .graph import Hypergraph
 from .occurrence import Occurrence, OccurrenceIndex, OccurrenceKey
@@ -239,9 +240,7 @@ class NextReactionScheduler:
                         or channel.planned_time < channel.last_update_time
                     )
                 )
-                or isinstance(channel.version, bool)
-                or not isinstance(channel.version, int)
-                or channel.version < 0
+                or not nonnegative_int(channel.version)
             ):
                 raise SchedulerError("Invalid next-reaction channel state")
         if not isinstance(snapshot.audit_draws, list) or not all(

@@ -8,6 +8,7 @@ from enum import Enum
 from typing import Any, Iterable
 
 from .canonical import canonical_equal, stable_hash
+from .checks import nonnegative_int
 from .errors import ValidationError
 from .ids import EntityId, IdAllocator
 from .schema import HyperedgeType, Schema
@@ -356,15 +357,11 @@ class Hypergraph:
         return {incidence.edge_id for incidence in self.incidences_by_vertex[vertex_id]}
 
     def validate(self) -> None:
-        if isinstance(self.epoch, bool) or not isinstance(self.epoch, int) or self.epoch < 0:
+        if not nonnegative_int(self.epoch):
             raise ValidationError("Graph epoch must be a non-negative integer")
         if (
-            isinstance(self.id_allocator.namespace, bool)
-            or not isinstance(self.id_allocator.namespace, int)
-            or self.id_allocator.namespace < 0
-            or isinstance(self.id_allocator.next_counter, bool)
-            or not isinstance(self.id_allocator.next_counter, int)
-            or self.id_allocator.next_counter < 0
+            not nonnegative_int(self.id_allocator.namespace)
+            or not nonnegative_int(self.id_allocator.next_counter)
         ):
             raise ValidationError("Graph ID allocator state is invalid")
         seen = set(self.vertices) & set(self.edges)

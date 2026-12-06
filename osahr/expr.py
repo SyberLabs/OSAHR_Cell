@@ -10,7 +10,6 @@ from typing import Any
 
 from .errors import ExpressionError
 
-
 _ALLOWED_FUNCTIONS: dict[str, Any] = {
     "abs": abs,
     "min": min,

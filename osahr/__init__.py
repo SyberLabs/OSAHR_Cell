@@ -48,6 +48,7 @@ from .pattern import (
 )
 from .persistence import load_checkpoint, save_checkpoint
 from .runtime import Runtime, ScheduledAdaptation
+from .schedulers import SchedulerKind
 from .schema import (
     AttributeSpec,
     HyperedgeType,
@@ -56,7 +57,6 @@ from .schema import (
     ValueKind,
     VertexType,
 )
-from .schedulers import SchedulerKind
 
 __all__ = [
     "ANY",
