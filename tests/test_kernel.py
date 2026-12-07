@@ -34,8 +34,6 @@ from osahr import (
     ValueKind,
     Var,
     VertexType,
-    Wire,
-    compose_structural,
     load_checkpoint,
     save_checkpoint,
 )
@@ -308,31 +306,6 @@ def test_hazard_cannot_depend_continuously_on_time() -> None:
             TemplateGraph(()),
             Expr("1.0 + time"),
         )
-
-
-def test_structural_composition_identifies_wired_vertices() -> None:
-    schema = make_schema()
-
-    ga = Hypergraph(schema, namespace=1)
-    va = ga.add_vertex("Agent", {"active": True, "value": 1.0})
-    ba = BoundaryState({
-        "out": BoundaryHandle("out", BoundaryDirection.OUTPUT, "Agent", binding=va.entity_id)
-    })
-    ma = Model(ga, ba, (), model_id="a")
-
-    gb = Hypergraph(schema, namespace=2)
-    vb = gb.add_vertex("Agent", {"active": True, "value": 1.0})
-    bb = BoundaryState({
-        "in": BoundaryHandle("in", BoundaryDirection.INPUT, "Agent", binding=vb.entity_id)
-    })
-    mb = Model(gb, bb, (), model_id="b")
-
-    result = compose_structural(
-        {"a": ma, "b": mb},
-        [Wire("a", "out", "b", "in")],
-    )
-    assert len(result.model.graph.vertices) == 1
-    assert not result.model.boundary.handles
 
 
 def test_observable() -> None:

@@ -15,7 +15,6 @@ from .boundary import (
     InputMode,
 )
 from .causal import CausalTrace
-from .composition import Wire, compose_structural
 from .expr import Expr
 from .graph import Hypergraph
 from .ids import EntityId
@@ -108,8 +107,6 @@ __all__ = [
     "ValueKind",
     "Var",
     "VertexType",
-    "Wire",
-    "compose_structural",
     "load_checkpoint",
     "path_log_likelihood",
     "run_ensemble",

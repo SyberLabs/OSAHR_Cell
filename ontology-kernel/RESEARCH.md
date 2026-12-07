@@ -40,31 +40,31 @@ experiments were not retrained, retuned, or reclassified as new measurements.
   is evidence about covered cases, not a formal verification of every operation.
 - **6G:** the policy experiment uses a synthetic twin. Its result is not measured
   radio-network performance or market demand. See
-  [6G report](../osahr-6g/osahr_6g_experiment_release/EXPERIMENT_REPORT.md).
+  [6G report](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/osahr-6g/osahr_6g_experiment_release/EXPERIMENT_REPORT.md).
 - **01:** learned-intensity performance varies with regime; better likelihood
   does not guarantee better policy-effect recovery.
-  [Experiment 01](../liquid-osahr-experiment-01/EXPERIMENT_REPORT.md).
+  [Experiment 01](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-01/EXPERIMENT_REPORT.md).
 - **02A:** closed-loop learned feedback is not universally better than its
   ablations. Exact sampling of a specified model does not remove misspecification.
-  [Experiment 02A](../liquid-osahr-experiment-02a/liquid-osahr-experiment-02a/EXPERIMENT_REPORT.md).
+  [Experiment 02A](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-02a/liquid-osahr-experiment-02a/EXPERIMENT_REPORT.md).
 - **02B:** intervention calibration selects the mechanistic fallback despite
   improvements in factual hazard identification; counterfactual preference varies
   by query/regime. This is synthetic evidence.
-  [Experiment 02B](../liquid-osahr-experiment-02b/liquid-osahr-exp02b-stage-final/EXPERIMENT_REPORT.md).
+  [Experiment 02B](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-02b/liquid-osahr-exp02b-stage-final/EXPERIMENT_REPORT.md).
 - **03:** query-conditioned arm selection is a reanalysis of frozen trajectories,
   not a new simulator run.
-  [Experiment 03](../liquid-osahr-experiment-03/EXPERIMENT_REPORT.md).
+  [Experiment 03](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-03/EXPERIMENT_REPORT.md).
 - **04:** the frozen selector's primary paired difference against the mechanism
   is +0.00998 with a 95% interval [-0.00268, 0.02571]; superiority is unresolved.
   Identification on calibration did not establish transport to a new seed.
-  [Experiment 04](../liquid-osahr-experiment-04/EXPERIMENT_REPORT.md).
+  [Experiment 04](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-04/EXPERIMENT_REPORT.md).
 - **05:** its declared 22-second confirmatory run is unexecuted. The 3-second
   instrument check cannot be promoted to confirmation.
-  [Experiment 05](../liquid-osahr-experiment-05/EXPERIMENT_REPORT.md).
+  [Experiment 05](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-05/EXPERIMENT_REPORT.md).
 - **06:** the controller may act under unresolved evidence while the directional
   claim remains withheld. Legality and predictive error are distinct objectives.
   Its six runs do not establish broad external validity.
-  [Experiment 06](../liquid-osahr-experiment-06/EXPERIMENT_REPORT.md).
+  [Experiment 06](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-06/EXPERIMENT_REPORT.md).
 - **GrokCell:** the existing assembly rule is reusable, but the live path changes
   `runtime.memory["components"]` after its recorded events. A fresh local probe
   confirmed that the last event hash and delta-replayed state both differ from

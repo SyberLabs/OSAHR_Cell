@@ -44,7 +44,6 @@ Dynamic rule hashes are part of the canonical state identity. A meta-transition 
 | `commit.py` | Committed event publication invoked from Runtime (internal, external, adaptation, meta) |
 | `analysis.py` | Path likelihood, deterministic ensembles, first passage |
 | `boundary.py` | Typed handles and external/output events |
-| `composition.py` | Structural open-model composition |
 | `observables.py` | Deterministic observables |
 | `causal.py` | Conservative event dependency reconstruction |
 | `persistence.py` | Trusted checkpoints and canonical audit exports |

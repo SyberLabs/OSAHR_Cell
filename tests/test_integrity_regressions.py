@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from osahr import (
-    AdaptiveParameter,
     AttributeSpec,
     BoundaryDirection,
     BoundaryHandle,
@@ -37,7 +36,6 @@ from osahr import (
     TemplateGraph,
     ValueKind,
     VertexType,
-    compose_structural,
     load_checkpoint,
 )
 from osahr.canonical import stable_hash
@@ -735,26 +733,3 @@ def test_boundary_payload_contracts_are_hashed_and_enforced_on_output() -> None:
     assert runtime.state_hash == state_before
     assert runtime.random.snapshot() == rng_before
     assert runtime.output_events == []
-
-
-def test_composition_rejects_state_it_cannot_preserve() -> None:
-    schema = Schema([], [])
-    adaptive = Model(
-        Hypergraph(schema),
-        BoundaryState(),
-        (),
-        {"p": 1.0},
-        {},
-        adaptive_parameters=(AdaptiveParameter("p"),),
-    )
-    prototype = Rule("prototype", PatternGraph(()), TemplateGraph(()), Expr("1.0"))
-    templated = Model(
-        Hypergraph(schema),
-        BoundaryState(),
-        (),
-        rule_templates=(RuleTemplate("template", prototype),),
-    )
-
-    for model in (adaptive, templated):
-        with pytest.raises(ValidationError, match="cannot preserve"):
-            compose_structural({"component": model}, [])

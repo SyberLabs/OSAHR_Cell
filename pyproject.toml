@@ -37,12 +37,11 @@ osahr = ["py.typed"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-# Frozen research records (liquid-osahr-experiment-*, osahr-6g, ontology-kernel)
+# Frozen research records (liquid-osahr-experiment-05/06 pins, ontology-kernel)
 # are reproducibility artifacts and Experiment 05/06 grammar files are byte-pinned
 # by FROZEN.json; repair contracts are pinned by SHA256SUMS.txt.
 extend-exclude = [
   "liquid-osahr-experiment-*",
-  "osahr-6g",
   "ontology-kernel",
   "grokcell/tests/repair_contracts",
   "grokcell/grokcell/resources",
@@ -98,7 +97,6 @@ files = ["osahr"]
 "osahr/analysis.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
 "osahr/canonical.py" = ["C901", "PLR0911", "PLR0912"]
 "osahr/commit.py" = ["PLR0913", "PLR0915"]
-"osahr/composition.py" = ["PLR0913"]
 "osahr/graph.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
 "osahr/incremental.py" = ["C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
 "osahr/indexed_matcher.py" = ["C901", "PLR0913", "PLR0915"]
