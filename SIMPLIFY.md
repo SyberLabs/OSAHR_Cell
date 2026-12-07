@@ -40,8 +40,8 @@ oracles of each other. A 2x cut needs owner decisions on the list under "Remaini
 - `repair_guard.validate_module`, `repair_experiment.Episode._run`: **split** per gate.
 - Three schedulers (direct SSA, next reaction, thinning): **kept**, documented features with cross-checking tests.
 - Three matchers (exhaustive, indexed, incremental): **kept**, the exhaustive matcher is the oracle the others are tested against.
-- `compose_structural` public API: **kept** (only tests use it in this repo; removing ~260 lines is a product call).
-- Experiment packages 01-06 and osahr-6g: **kept** and excluded from lint (frozen research records).
+- `compose_structural` public API: kept in round 1; **deleted** in round 2 (owner decision).
+- Experiment packages 01-06 and osahr-6g: kept in round 1; **archived** in round 2 (owner decision).
 
 ## Complexity report
 
@@ -90,15 +90,59 @@ Not verified: long experiment runs and the live GrokCell repair run (needs a mod
 Behavior changes: the deleted kernel APIs listed above; next-reaction snapshot restore now
 rejects `bool` values in numeric channel fields (they were accepted before).
 
+## Round 2 (2026-12-07, owner-approved cuts)
+
+The owner approved every cut listed under "Remaining work" below.
+
+| Metric (same commands as above) | Round 1 end | Round 2 end | Original baseline |
+|---|---|---|---|
+| Code LOC | 33,143 | 20,129 (1.65x smaller) | 35,437 (1.76x smaller cumulative) |
+| Python files | 218 | 119 | 222 |
+| Functions (lizard) | 1,526 | 977 | 1,613 |
+| Decision points | 3,749 | 2,538 | 4,088 |
+| Functions over CC 10 | 95 | 70 | 95 |
+
+Cuts:
+
+- **Experiments 01-06 and osahr-6g archived** (-12,677 Python lines, -46k lines in all). Archive
+  point: commit `7293e278ef30047b780a91ec56301395c0119805`, the `main` commit every experiment report
+  was produced on. It holds each experiment's code, artifacts, `FROZEN.json`/SHA256 and
+  pre-registration files unchanged, and it stays in `main`'s history. Annotated tag
+  `archive/experiments-2026-12-07` points at it; this session's git proxy refused the tag push
+  (HTTP 403), so the owner must push it (see the PR). README and `ontology-kernel/RESEARCH.md` links
+  now point at that commit.
+- **Kept on purpose:** the Experiment 05/06 files `workbench/` reads. `FROZEN.json` pins their bytes
+  (`osahr_cell/{protocol,vault,junction,anlf,brain,mcp_tools}.py`, `liquid_osahr05/claims.py`, vault
+  concepts), plus `analysis.json`, `freeze.py`, `claims_bridge.py` and the package `__init__`s.
+  Moving or editing any of them makes the workbench refuse every packet.
+- **Merge 04/05 `simulate.py`, merge 01 `run_osahr_release*.py`, drop 02A
+  `analyze_counterfactual.py`:** subsumed by the archive. All copies left the tree; merging them
+  would have changed code inside a frozen record.
+- **`compose_structural` and `Wire` deleted** (`osahr/composition.py`, -262 lines) with its three
+  tests (-72). Nothing outside this repo imports it (`cross-platform` ships its own copy).
+
+Reproducibility: every result the README or `ontology-kernel/RESEARCH.md` still cites (6G, 01, 02A,
+02B, 03, 04, 05, 06) reproduces from commit `7293e27` with the commands in that experiment's README
+there. The tree at that commit is the one the reports were produced on, so archiving changed no
+input to any cited result. Known caveat carried over from round 1 (true on `main` before any cut):
+at `7293e27` the 02A and 02B suites each have one failing test (`Snapshot model hash differs`) and
+the 02B confirmatory CSV hashes do not reproduce byte-for-byte; the other experiment suites pass. Experiment 06's corpus is also still checked on every `python -m pytest` through
+the workbench's freeze and checksum tests.
+
+Verified after round 2: `python -m pytest` 166 passed (169 - 3 composition tests, includes the
+ruff and `mypy --strict` gates); `cd grokcell && python -m pytest tests` 132 passed;
+`PYTHONPATH=grokcell:. python -m pytest ontology-kernel/test_profile.py` 29 passed;
+`require_freeze()` on the kept Experiment 06 files passes.
+
+Removed URLs: none (this repo serves no pages). Links into the removed directories now 404 on
+`main`; the README links point at the archive commit instead.
+
 ## Remaining work
 
-- Product calls (size in lines): drop `compose_structural` (~260); merge experiment 04/05
-  `simulate.py` (~140 duplicate); merge experiment 01 `run_osahr_release*.py` (~45); drop or
-  archive 02A `analyze_counterfactual.py` (reads untracked `cf_*.csv`); move experiments 01-06
-  and osahr-6g out of the main tree (~14k).
+- Product calls (size in lines): none listed after round 2.
 - Hotspots: `OccurrenceIndex.refresh` 33, `verify_terminal` 30, `runner._capture` 27,
   `canonicalize` 27, `Hypergraph.validate` 25, `NextReactionScheduler.restore` 23,
   `incremental.update_rule` 22, `authoritative_rule_match` 22.
 - Lint ratchet: the files under "Legacy ratchet" in `[tool.ruff.lint.per-file-ignores]`
-  (42 files, mostly C901/PLR size rules in `osahr/` and `grokcell/`, ANN in older tests). Remove
+  (41 files, mostly C901/PLR size rules in `osahr/` and `grokcell/`, ANN in older tests). Remove
   a code when its file is refactored; never add one.

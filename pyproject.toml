@@ -27,7 +27,7 @@ benchmark = ["rdflib==7.6.0"]
 [tool.pytest.ini_options]
 testpaths = ["tests", "workbench/tests"]
 addopts = "-q"
-pythonpath = [".", "liquid-osahr-experiment-06", "liquid-osahr-experiment-05"]
+pythonpath = ["."]
 
 [tool.setuptools.package-data]
 osahr = ["py.typed"]
