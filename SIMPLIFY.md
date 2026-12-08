@@ -146,3 +146,38 @@ Removed URLs: none (this repo serves no pages). Links into the removed directori
 - Lint ratchet: the files under "Legacy ratchet" in `[tool.ruff.lint.per-file-ignores]`
   (41 files, mostly C901/PLR size rules in `osahr/` and `grokcell/`, ANN in older tests). Remove
   a code when its file is refactored; never add one.
+
+## Round 3 (2026-12-08)
+
+Collapse structure only; no feature removed. The workbench's FROZEN-pinned files are untouched
+(no change under `liquid-osahr-experiment-05/`, `liquid-osahr-experiment-06/` or `workbench/`).
+
+| Collapse | Lines removed |
+|---|---:|
+| GrokCell tests: five private copies of the `forge.propose` `bus.post` call, two of the runner-scored fidelity store and two of the JSON-RPC request builder became `propose`, `scored` and `mcp_request` in `tests/support.py`; twelve inline `bus.post` literals use `propose` too | 230 |
+| `NextReactionScheduler`: `initialize` and `sync` built new channels with the same 15 lines; now one `_birth()` (same stream names, same sorted order) | 7 |
+
+| Metric (same commands as above) | Round 2 end | Round 3 end | Original baseline |
+|---|---|---|---|
+| Code LOC | 20,129 | 19,892 | 35,437 (**1.78x** smaller cumulative) |
+| Functions (lizard) | 977 | 974 | 1,613 |
+| Decision points | 2,538 | 2,530 | 4,088 |
+| Functions over CC 10 | 70 | 70 | 95 |
+
+Duplicate scan (`jscpd --min-lines 6` over all code and tests): 178 duplicated lines left, none a
+whole module. Verified: `python -m pytest` 166 passed (includes the ruff and `mypy --strict` gates and
+the Experiment 06 freeze checks); `cd grokcell && python -m pytest tests` 132 passed;
+`PYTHONPATH=grokcell:. python -m pytest ontology-kernel/test_profile.py` 29 passed.
+
+**Still short of 2x (17,719 lines).** The kernel's three schedulers and three matchers are documented
+features that test each other. Feature candidates for the owner, with sizes:
+
+| Candidate | Lines |
+|---|---:|
+| GrokCell repair experiment (`repair_*.py`, `test_repair_offline.py`, repair contracts) | 1,475 |
+| Benchmarks (`benchmarks/`, `tests/test_ontology_benchmark.py`) | 744 |
+| `ontology-kernel/` admission-profile prototype | 536 |
+| Indexed matcher (`osahr/indexed_matcher.py` + `tests/test_indexed_matcher.py`) | 413 |
+| `examples/adaptive_signal.py` | 242 |
+
+The first three together give 17,137 lines (2.07x).
