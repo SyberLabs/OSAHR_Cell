@@ -4,23 +4,7 @@ from pathlib import Path
 
 from grokcell.surface import GrokCellSurface
 from grokcell.tools import TOOL_SCHEMAS, ToolRegistry
-
-
-def _propose(tools: ToolRegistry, name: str, *, verified: bool, depends_on: list[str] | None = None) -> dict:
-    return tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": name,
-                "constraint": "critical_module",
-                "verified": verified,
-                "depends_on": depends_on or [],
-            },
-        },
-    )
+from support import propose
 
 
 def test_runner_is_not_a_bot_tool() -> None:
@@ -35,7 +19,7 @@ def test_client_verified_true_is_ignored_when_runner_absent(tmp_path: Path) -> N
 
     surface = GrokCellSurface.open(fidelity=FidelityStore(tmp_path))
     tools = ToolRegistry(surface)
-    _propose(tools, "core.api", verified=True)
+    propose(tools, "core.api", verified=True)
     drained = tools.call("bus.drain", {})
     assert drained["results"][0]["status"] == "reject"
     assert drained["results"][0]["reason"] == "runner_absent"
@@ -55,7 +39,7 @@ def test_runner_pass_admits_without_client_verified() -> None:
     assert record.passed is True
     surface = GrokCellSurface.open(fidelity=store)
     tools = ToolRegistry(surface)
-    _propose(tools, "core.api", verified=False)
+    propose(tools, "core.api", verified=False)
     drained = tools.call("bus.drain", {})
     assert drained["results"][0]["status"] == "admit"
     assert drained["results"][0]["reason"] == "vault_legal"
@@ -73,7 +57,7 @@ def test_runner_failure_is_fail_closed() -> None:
     assert record.passed is False
     surface = GrokCellSurface.open(fidelity=store)
     tools = ToolRegistry(surface)
-    _propose(tools, "failing.example", verified=True)
+    propose(tools, "failing.example", verified=True)
     drained = tools.call("bus.drain", {})
     assert drained["results"][0]["status"] == "reject"
     assert drained["results"][0]["reason"] == "runner_failed"
@@ -98,7 +82,7 @@ def test_stale_fidelity_hash_is_rejected() -> None:
     assert suite_hash(suite_path("core.api")) != "not-the-current-suite"
     surface = GrokCellSurface.open(fidelity=store)
     tools = ToolRegistry(surface)
-    _propose(tools, "core.api", verified=True)
+    propose(tools, "core.api", verified=True)
     drained = tools.call("bus.drain", {})
     assert drained["results"][0]["status"] == "reject"
     assert drained["results"][0]["reason"] == "stale_fidelity"

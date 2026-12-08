@@ -13,6 +13,7 @@ from grokcell.mutant import kill_mutant
 from grokcell.runner import RunOutcome, RunResult, pytest_suite
 from grokcell.surface import GrokCellSurface
 from grokcell.tools import ToolRegistry
+import support
 from support import PING_ACCEPTANCE, register_acceptance
 from typing import Never
 
@@ -30,13 +31,7 @@ def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def propose(tools, *, name="edge.ping", module=MODULE, tests=CANDIDATE_TESTS, **extra):
-    return tools.call("bus.post", {
-        "source_owner": "MOUTH", "kind": "forge.propose", "priority": 999,
-        "payload": {
-            "name": name, "module": module, "tests": tests,
-            "constraint": "critical_module", "depends_on": [], **extra,
-        },
-    })
+    return support.propose(tools, name, priority=999, module=module, tests=tests, **extra)
 
 
 def drain(tools):

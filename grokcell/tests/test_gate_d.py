@@ -7,6 +7,7 @@ from grokcell.fidelity import FidelityStore
 from grokcell.mcp import McpServer
 from grokcell.surface import GrokCellSurface
 from grokcell.tools import TOOL_SCHEMAS, ToolRegistry
+from support import mcp_request
 
 
 def _surface(tmp_path: Path) -> GrokCellSurface:
@@ -18,13 +19,6 @@ def _surface(tmp_path: Path) -> GrokCellSurface:
 
 def _mcp(tmp_path: Path) -> McpServer:
     return McpServer(ToolRegistry(_surface(tmp_path), bound_owner=None))
-
-
-def _request(method: str, *, msg_id: int = 1, params: dict | None = None) -> dict:
-    message: dict = {"jsonrpc": "2.0", "id": msg_id, "method": method}
-    if params is not None:
-        message["params"] = params
-    return message
 
 
 def _tool_text(response: dict) -> dict:
@@ -113,7 +107,7 @@ def test_bound_mouth_cannot_post_as_another_owner(tmp_path: Path) -> None:
 def test_mcp_unbound_session_cannot_post(tmp_path: Path) -> None:
     server = _mcp(tmp_path)
     posted = server.handle(
-        _request(
+        mcp_request(
             "tools/call",
             params={
                 "name": "bus.post",
@@ -135,7 +129,7 @@ def test_mcp_unbound_session_cannot_post(tmp_path: Path) -> None:
 def test_mcp_initialize_binds_a_registered_owner(tmp_path: Path) -> None:
     server = _mcp(tmp_path)
     init = server.handle(
-        _request(
+        mcp_request(
             "initialize",
             params={
                 "protocolVersion": "2025-03-26",
@@ -148,7 +142,7 @@ def test_mcp_initialize_binds_a_registered_owner(tmp_path: Path) -> None:
     assert init is not None
     assert init["result"]["session"]["owner"] == "MOUTH"
     posted = server.handle(
-        _request(
+        mcp_request(
             "tools/call",
             msg_id=2,
             params={
@@ -170,7 +164,7 @@ def test_mcp_initialize_binds_a_registered_owner(tmp_path: Path) -> None:
 def test_mcp_cannot_connect_as_an_unregistered_owner(tmp_path: Path) -> None:
     server = _mcp(tmp_path)
     init = server.handle(
-        _request(
+        mcp_request(
             "initialize",
             params={
                 "protocolVersion": "2025-03-26",
