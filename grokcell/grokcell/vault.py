@@ -26,7 +26,7 @@ def _parse_scalar(text: str) -> Any:
     return raw.strip("'\"")
 
 
-def parse_note(path: Path) -> "Concept":
+def parse_note(path: Path) -> Concept:
     text = path.read_text(encoding="utf-8")
     if not text.startswith("---"):
         raise ValueError(f"vault note {path} lacks YAML frontmatter")
@@ -87,7 +87,7 @@ class ConstraintVault:
         self.root = Path(root)
 
     @classmethod
-    def load(cls, root: Path | None = None) -> "ConstraintVault":
+    def load(cls, root: Path | None = None) -> ConstraintVault:
         concepts_dir = Path(root) if root is not None else CONCEPTS_DIR
         writable_root = concepts_dir.parent if root is not None else VAULT_DIR
         if concepts_dir.name != "concepts":

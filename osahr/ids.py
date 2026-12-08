@@ -18,7 +18,7 @@ class EntityId:
         return f"{self.namespace:016x}:{self.counter:016x}"
 
     @classmethod
-    def parse(cls, value: str) -> "EntityId":
+    def parse(cls, value: str) -> EntityId:
         namespace, counter = value.split(":", 1)
         return cls(int(namespace, 16), int(counter, 16))
 
@@ -27,11 +27,6 @@ class EntityId:
 class IdAllocator:
     namespace: int
     next_counter: int = 0
-
-    def allocate(self) -> EntityId:
-        entity_id = EntityId(self.namespace, self.next_counter)
-        self.next_counter += 1
-        return entity_id
 
     def reserve_after(self, entity_id: EntityId) -> None:
         if entity_id.namespace == self.namespace:

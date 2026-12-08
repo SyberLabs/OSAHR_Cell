@@ -64,7 +64,7 @@ def check_generator(snapshot, compiler=compile_model):
 
 
 class OSAHRRunner:
-    def __init__(self, snapshot, seed):
+    def __init__(self, snapshot, seed) -> None:
         self.snapshot = snapshot
         self.runtime = Runtime(compile_model(snapshot), root_seed=seed)
         self.indices = {route.uri: i for i, route in enumerate(snapshot.routes)}
@@ -113,7 +113,7 @@ def check_first_jump(snapshot, samples=256):
         mean = statistics.mean(waits)
         if abs(mean - 1 / total) > 6 / (total * math.sqrt(samples)):
             raise AssertionError(f"{name}: exponential waiting-time mean failed")
-        if any(abs(count / samples - rate / total) > tolerance for count, rate in zip(counts, rates)):
+        if any(abs(count / samples - rate / total) > tolerance for count, rate in zip(counts, rates, strict=False)):
             raise AssertionError(f"{name}: event frequencies failed")
         reports[name] = {"mean_wait": mean, "expected_wait": 1 / total,
                          "channel_counts": counts, "passed": True}

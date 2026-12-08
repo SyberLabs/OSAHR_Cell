@@ -9,6 +9,7 @@ from typing import Any
 
 from .boundary import BoundaryState, ExternalEvent, OutputEvent
 from .canonical import stable_hash
+from .checks import nonnegative_int, nonnegative_number
 from .errors import ValidationError
 from .graph import Hypergraph
 from .matcher import Match
@@ -27,18 +28,9 @@ class ScheduledAdaptation:
     assignments: tuple[StateAssignment, ...] = field(compare=False)
 
     def __post_init__(self) -> None:
-        if (
-            isinstance(self.simulation_time, bool)
-            or not isinstance(self.simulation_time, (int, float))
-            or not math.isfinite(self.simulation_time)
-            or self.simulation_time < 0.0
-        ):
+        if not nonnegative_number(self.simulation_time):
             raise ValidationError("Scheduled adaptation time must be finite and non-negative")
-        if (
-            isinstance(self.source_sequence, bool)
-            or not isinstance(self.source_sequence, int)
-            or self.source_sequence < 0
-        ):
+        if not nonnegative_int(self.source_sequence):
             raise ValidationError("Scheduled adaptation source sequence must be non-negative")
         if not isinstance(self.update_id, str) or not self.update_id:
             raise ValidationError("Scheduled adaptation ID cannot be empty")
@@ -190,7 +182,7 @@ class RuntimeSnapshot:
             }
         )
 
-    def seal(self) -> "RuntimeSnapshot":
+    def seal(self) -> RuntimeSnapshot:
         self.integrity_hash = self.calculate_integrity_hash()
         return self
 

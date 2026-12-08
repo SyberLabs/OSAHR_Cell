@@ -6,15 +6,14 @@ import copy
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from .canonical import canonical_equal, stable_hash
 from .errors import MatchError
-from .expr import Expr
 from .graph import Hyperedge, Hypergraph, Incidence, Side
 from .ids import EntityId
 from .pattern import (
-    ANY,
     AnyValue,
     ConditionPolarity,
     GraphCondition,
@@ -44,7 +43,7 @@ class Match:
         edge_map: dict[str, EntityId],
         bindings: dict[str, Any],
         graph_epoch: int,
-    ) -> "Match":
+    ) -> Match:
         identity = {
             "rule_id": rule_id,
             "vertices": {key: str(value) for key, value in sorted(vertex_map.items())},

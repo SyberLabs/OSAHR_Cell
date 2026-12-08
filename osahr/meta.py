@@ -11,9 +11,11 @@ import copy
 import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from .canonical import canonical_equal, validate_state_value
+from .checks import nonnegative_int, nonnegative_number
 from .errors import MetaRewriteError
 from .pattern import Rule
 
@@ -23,6 +25,14 @@ class MetaValueKind(str, Enum):
     INT = "int"
     FLOAT = "float"
     STRING = "string"
+
+
+_META_TYPES: dict[MetaValueKind, type | tuple[type, ...]] = {
+    MetaValueKind.BOOL: bool,
+    MetaValueKind.INT: int,
+    MetaValueKind.FLOAT: (int, float),
+    MetaValueKind.STRING: str,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,27 +54,15 @@ class MetaParameter:
             self.validate(self.default)
 
     def validate(self, value: Any) -> Any:
-        if self.kind is MetaValueKind.BOOL:
-            if not isinstance(value, bool):
-                raise MetaRewriteError(f"Meta parameter {self.name!r} expects bool")
-        elif self.kind is MetaValueKind.INT:
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise MetaRewriteError(f"Meta parameter {self.name!r} expects int")
-        elif self.kind is MetaValueKind.FLOAT:
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise MetaRewriteError(f"Meta parameter {self.name!r} expects float")
+        matches = isinstance(value, _META_TYPES[self.kind])  # a plain bool keeps `value: Any` unnarrowed
+        if not matches or (isinstance(value, bool) and self.kind is not MetaValueKind.BOOL):
+            raise MetaRewriteError(f"Meta parameter {self.name!r} expects {self.kind.value}")
+        if self.kind is MetaValueKind.FLOAT:
             value = float(value)
             if not math.isfinite(value):
                 raise MetaRewriteError(f"Meta parameter {self.name!r} must be finite")
-        elif self.kind is MetaValueKind.STRING:
-            if not isinstance(value, str):
-                raise MetaRewriteError(f"Meta parameter {self.name!r} expects string")
-        if self.choices and not any(
-            canonical_equal(value, choice) for choice in self.choices
-        ):
-            raise MetaRewriteError(
-                f"Meta parameter {self.name!r} must be one of {self.choices!r}"
-            )
+        if self.choices and not any(canonical_equal(value, choice) for choice in self.choices):
+            raise MetaRewriteError(f"Meta parameter {self.name!r} must be one of {self.choices!r}")
         if self.lower is not None and float(value) < self.lower:
             raise MetaRewriteError(f"Meta parameter {self.name!r} is below lower bound")
         if self.upper is not None and float(value) > self.upper:
@@ -143,18 +141,9 @@ class MetaRuleEvent:
     bindings: Mapping[str, Any] = field(default_factory=dict, compare=False)
 
     def __post_init__(self) -> None:
-        if (
-            isinstance(self.simulation_time, bool)
-            or not isinstance(self.simulation_time, (int, float))
-            or self.simulation_time < 0.0
-            or not math.isfinite(self.simulation_time)
-        ):
+        if not nonnegative_number(self.simulation_time):
             raise MetaRewriteError("Meta-rule event time must be finite and nonnegative")
-        if (
-            isinstance(self.source_sequence, bool)
-            or not isinstance(self.source_sequence, int)
-            or self.source_sequence < 0
-        ):
+        if not nonnegative_int(self.source_sequence):
             raise MetaRewriteError("Meta-rule source sequence must be nonnegative")
         if not isinstance(self.event_id, str) or not self.event_id:
             raise MetaRewriteError("Meta-rule event ID cannot be empty")

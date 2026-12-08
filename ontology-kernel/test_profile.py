@@ -2,7 +2,7 @@ from dataclasses import replace
 from hashlib import sha256
 
 import pytest
-from rdflib import BNode, Graph, Literal, RDF, URIRef
+from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.namespace import PROV
 
 from demo import CELL, COMPONENT, EVIDENCE, MODULE, PROPOSAL, fixture, full_context

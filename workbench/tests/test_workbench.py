@@ -38,7 +38,7 @@ def _scenario(name: str) -> dict:
     return _load(SCENARIOS / name)
 
 
-def test_identity_scenario_admits_negative_effect_and_keeps_baseline():
+def test_identity_scenario_admits_negative_effect_and_keeps_baseline() -> None:
     packet = build_packet(_scenario("01-identity.json"), ANALYSIS, FREEZE)
     assert packet["comparison"]["claim"]["status"] == "admit"
     assert packet["comparison"]["claim"]["oracle_sign"] == -1
@@ -48,7 +48,7 @@ def test_identity_scenario_admits_negative_effect_and_keeps_baseline():
     assert packet["recommendation"]["arm"] == "throughput"
 
 
-def test_high_stress_recommends_vault_gated_not_scalar_mae_winner():
+def test_high_stress_recommends_vault_gated_not_scalar_mae_winner() -> None:
     packet = build_packet(_scenario("02-high-stress.json"), ANALYSIS, FREEZE)
     assert packet["comparison"]["claim"]["status"] == "admit"
     assert packet["comparison"]["claim"]["oracle_sign"] == 1
@@ -57,7 +57,7 @@ def test_high_stress_recommends_vault_gated_not_scalar_mae_winner():
     assert packet["recommendation"]["arm"] != "scalar_semantic"
 
 
-def test_long_outage_licenses_action_and_denies_directed_claim():
+def test_long_outage_licenses_action_and_denies_directed_claim() -> None:
     packet = build_packet(_scenario("03-long-outage.json"), ANALYSIS, FREEZE)
     assert packet["comparison"]["claim"]["status"] == "hold_unresolved"
     assert packet["licenses"]["action"]["granted"] is True
@@ -69,7 +69,7 @@ def test_long_outage_licenses_action_and_denies_directed_claim():
     assert "directed" in banned or "sign" in banned
 
 
-def test_attacker_cannot_force_claim_license_on_hold():
+def test_attacker_cannot_force_claim_license_on_hold() -> None:
     scenario = _scenario("03-long-outage.json")
     packet = build_packet(scenario, ANALYSIS, FREEZE)
     forged = copy.deepcopy(packet)
@@ -83,13 +83,13 @@ def test_attacker_cannot_force_claim_license_on_hold():
         replay_packet(forged, ANALYSIS, FREEZE)
 
 
-def test_scalar_semantic_is_never_the_recommended_arm():
+def test_scalar_semantic_is_never_the_recommended_arm() -> None:
     for name in ("01-identity.json", "02-high-stress.json", "03-long-outage.json"):
         packet = build_packet(_scenario(name), ANALYSIS, FREEZE)
         assert packet["recommendation"]["arm"] != "scalar_semantic"
 
 
-def test_real_network_calibration_cannot_be_measured():
+def test_real_network_calibration_cannot_be_measured() -> None:
     packet = build_packet(_scenario("01-identity.json"), ANALYSIS, FREEZE)
     assert packet["grades"]["real_network_calibration"] == "PROPOSED"
     forged = copy.deepcopy(packet)
@@ -99,7 +99,7 @@ def test_real_network_calibration_cannot_be_measured():
         replay_packet(forged, ANALYSIS, FREEZE)
 
 
-def test_policy_in_seed_mix_is_refused():
+def test_policy_in_seed_mix_is_refused() -> None:
     scenario = _scenario("01-identity.json")
     scenario["seed_mix"] = ["root", "scenario", "replicate", "policy"]
     with pytest.raises(WorkbenchError, match="seed"):
@@ -107,7 +107,7 @@ def test_policy_in_seed_mix_is_refused():
     assert ALLOWED_SEED_MIX == ("root", "scenario", "replicate")
 
 
-def test_fabricated_ensemble_without_freeze_provenance_is_refused():
+def test_fabricated_ensemble_without_freeze_provenance_is_refused() -> None:
     scenario = _scenario("01-identity.json")
     fake_analysis = {
         "seed": 1,
@@ -147,7 +147,7 @@ def test_fabricated_ensemble_without_freeze_provenance_is_refused():
         fake_path.unlink(missing_ok=True)
 
 
-def test_unknown_scenario_fails_loud_instead_of_minting_a_packet():
+def test_unknown_scenario_fails_loud_instead_of_minting_a_packet() -> None:
     scenario = _scenario("01-identity.json")
     scenario["id"] = 99
     scenario["name"] = "invented"
@@ -155,38 +155,38 @@ def test_unknown_scenario_fails_loud_instead_of_minting_a_packet():
         build_packet(scenario, ANALYSIS, FREEZE)
 
 
-def test_incomplete_ensemble_is_refused():
+def test_incomplete_ensemble_is_refused() -> None:
     with pytest.raises(WorkbenchError, match="ensemble|alpha|incomplete"):
         require_complete_ensemble({"effects_by_alpha": {"0.00": -0.01}})
 
 
-def test_llm_in_confirmatory_refuses_the_packet():
+def test_llm_in_confirmatory_refuses_the_packet() -> None:
     with pytest.raises(WorkbenchError, match="LLM"):
         assert_analysis_legal(
             {"llm_in_confirmatory": True, "seed": 260826, "scenarios": []}
         )
 
 
-def test_missing_scenario_fields_fail_loud():
+def test_missing_scenario_fields_fail_loud() -> None:
     with pytest.raises(WorkbenchError):
         validate_scenario({"id": 1})
 
 
-def test_replay_accepts_untampered_packet():
+def test_replay_accepts_untampered_packet() -> None:
     packet = build_packet(_scenario("02-high-stress.json"), ANALYSIS, FREEZE)
     replayed = replay_packet(packet, ANALYSIS, FREEZE)
     assert replayed["checksum"] == packet["checksum"]
     assert replayed["checksum"] == packet_checksum(packet)
 
 
-def test_mutated_checksum_fails_replay():
+def test_mutated_checksum_fails_replay() -> None:
     packet = build_packet(_scenario("01-identity.json"), ANALYSIS, FREEZE)
     packet["checksum"] = "0" * 64
     with pytest.raises(WorkbenchError, match="checksum"):
         replay_packet(packet, ANALYSIS, FREEZE)
 
 
-def test_html_report_cannot_display_denied_claim_as_fact():
+def test_html_report_cannot_display_denied_claim_as_fact() -> None:
     packet = build_packet(_scenario("03-long-outage.json"), ANALYSIS, FREEZE)
     html = render_html(packet)
     assert "CLAIM LICENSE: DENIED" in html
@@ -194,7 +194,7 @@ def test_html_report_cannot_display_denied_claim_as_fact():
     assert "licensed directed effect" not in html.lower() or "not a licensed" in html.lower()
 
 
-def test_html_escapes_attacker_text():
+def test_html_escapes_attacker_text() -> None:
     packet = build_packet(_scenario("01-identity.json"), ANALYSIS, FREEZE)
     packet["recommendation"]["rationale"] = "<script>alert(1)</script>"
     html = render_html(packet)
@@ -202,7 +202,7 @@ def test_html_escapes_attacker_text():
     assert "&lt;script&gt;" in html
 
 
-def test_packet_separates_known_measured_inferred_proposed():
+def test_packet_separates_known_measured_inferred_proposed() -> None:
     packet = build_packet(_scenario("02-high-stress.json"), ANALYSIS, FREEZE)
     grades = packet["grades"]
     assert grades["kernel_semantics"] == "KNOWN"
@@ -214,7 +214,7 @@ def test_packet_separates_known_measured_inferred_proposed():
     assert "no advantage" in note or "triage" in note
 
 
-def test_cli_writes_json_html_and_replays(tmp_path):
+def test_cli_writes_json_html_and_replays(tmp_path: Path) -> None:
     from workbench.decide import main
 
     out = tmp_path / "packet"

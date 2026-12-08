@@ -9,7 +9,7 @@ O(log M_r) exact selection.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from .boundary import BoundaryState
@@ -78,13 +78,6 @@ class OccurrenceIndex:
         self.rule_weights.clear()
         self.graph_epoch = -1
         self._initialized = False
-
-    def invalidate_rule(self, rule_id: str) -> None:
-        self.incremental.invalidate_rule_definition(rule_id)
-        for key in [key for key in self.occurrences if key.rule_id == rule_id]:
-            del self.occurrences[key]
-        self.rule_match_weights.pop(rule_id, None)
-        self.rule_weights.remove(rule_id)
 
     @staticmethod
     def _context(
@@ -450,15 +443,15 @@ class OccurrenceIndex:
                     new.pop(OccurrenceKey(rule_id, match_id), None)
                 for match_id in sorted(match_delta.added | match_delta.revalidated):
                     key = OccurrenceKey(rule_id, match_id)
-                    match = cache.matches.get(match_id)
-                    if match is None:
+                    cached = cache.matches.get(match_id)
+                    if cached is None:
                         new.pop(key, None)
                         continue
                     occurrence = self._evaluate_occurrence(
                         graph=graph,
                         boundary=boundary,
                         rule=rule,
-                        match=match,
+                        match=cached,
                         parameters=parameters,
                         memory=memory,
                         time=time,

@@ -15,7 +15,6 @@ from .boundary import (
     InputMode,
 )
 from .causal import CausalTrace
-from .composition import Wire, compose_structural
 from .expr import Expr
 from .graph import Hypergraph
 from .ids import EntityId
@@ -47,7 +46,9 @@ from .pattern import (
     Var,
 )
 from .persistence import load_checkpoint, save_checkpoint
-from .runtime import Runtime, ScheduledAdaptation
+from .runtime import Runtime
+from .runtime_state import ScheduledAdaptation
+from .schedulers import SchedulerKind
 from .schema import (
     AttributeSpec,
     HyperedgeType,
@@ -56,7 +57,6 @@ from .schema import (
     ValueKind,
     VertexType,
 )
-from .schedulers import SchedulerKind
 
 __all__ = [
     "ANY",
@@ -107,8 +107,6 @@ __all__ = [
     "ValueKind",
     "Var",
     "VertexType",
-    "Wire",
-    "compose_structural",
     "load_checkpoint",
     "path_log_likelihood",
     "run_ensemble",

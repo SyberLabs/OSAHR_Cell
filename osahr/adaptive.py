@@ -6,7 +6,8 @@ import copy
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from .canonical import canonical_equal
 from .errors import AdaptationError
@@ -57,12 +58,12 @@ class AdaptiveParameter:
     def __post_init__(self) -> None:
         if not self.path or any(not part for part in self.path.split(".")):
             raise AdaptationError(f"Invalid adaptive parameter path {self.path!r}")
-        if self.constraint is ParameterConstraint.BOUNDED:
-            if self.lower is None or self.upper is None or self.lower > self.upper:
-                raise AdaptationError("Bounded parameters require lower <= upper")
-        if self.constraint is ParameterConstraint.PROBABILITY:
-            if self.lower is not None or self.upper is not None:
-                raise AdaptationError("Probability bounds are fixed to [0, 1]")
+        bounded = self.constraint is ParameterConstraint.BOUNDED
+        if bounded and (self.lower is None or self.upper is None or self.lower > self.upper):
+            raise AdaptationError("Bounded parameters require lower <= upper")
+        probability = self.constraint is ParameterConstraint.PROBABILITY
+        if probability and (self.lower is not None or self.upper is not None):
+            raise AdaptationError("Probability bounds are fixed to [0, 1]")
         if self.scope is not ParameterScope.GLOBAL and self.owner is None:
             raise AdaptationError(f"Scope {self.scope.value} requires an owner")
 
@@ -151,51 +152,3 @@ class AdaptiveRegistry:
             except Exception:
                 changed.add(path)
         return frozenset(changed)
-
-
-@dataclass(frozen=True, slots=True)
-class ExponentialTrace:
-    """Pure sufficient-statistic primitive: z'=(1-alpha)z+alpha*x."""
-
-    alpha: float
-
-    def __post_init__(self) -> None:
-        if not (0.0 < self.alpha <= 1.0):
-            raise AdaptationError("alpha must lie in (0, 1]")
-
-    def update(self, previous: float, observation: float) -> float:
-        return (1.0 - self.alpha) * previous + self.alpha * observation
-
-
-@dataclass(frozen=True, slots=True)
-class EligibilityTrace:
-    """Event-time exponential eligibility trace.
-
-    Between events the trace decays as exp(-dt/tau); an event then adds impulse.
-    Keeping the trace in runtime memory makes the augmented state Markov.
-    """
-
-    tau: float
-
-    def __post_init__(self) -> None:
-        if not math.isfinite(self.tau) or self.tau <= 0.0:
-            raise AdaptationError("tau must be finite and positive")
-
-    def update(self, previous: float, delta_time: float, impulse: float = 1.0) -> float:
-        if delta_time < 0.0:
-            raise AdaptationError("delta_time cannot be negative")
-        return previous * math.exp(-delta_time / self.tau) + impulse
-
-
-@dataclass(frozen=True, slots=True)
-class RobbinsMonro:
-    """Pure stochastic-approximation primitive theta' = theta + eta * error."""
-
-    learning_rate: float
-
-    def __post_init__(self) -> None:
-        if not math.isfinite(self.learning_rate) or self.learning_rate <= 0.0:
-            raise AdaptationError("learning_rate must be finite and positive")
-
-    def update(self, value: float, error: float) -> float:
-        return value + self.learning_rate * error

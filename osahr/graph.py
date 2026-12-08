@@ -5,12 +5,14 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Iterable
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from .canonical import canonical_equal, stable_hash
+from .checks import nonnegative_int
 from .errors import ValidationError
 from .ids import EntityId, IdAllocator
-from .schema import HyperedgeType, PortSpec, Schema
+from .schema import HyperedgeType, Schema
 
 
 class Side(str, Enum):
@@ -134,7 +136,7 @@ class Hypergraph:
             for role, items in result.items()
         }
 
-    def clone(self) -> "Hypergraph":
+    def clone(self) -> Hypergraph:
         return Hypergraph(
             copy.deepcopy(self.schema),
             namespace=self.id_allocator.namespace,
@@ -154,7 +156,7 @@ class Hypergraph:
             ),
         )._with_runtime_state(self.epoch, self.id_allocator.next_counter)
 
-    def _with_runtime_state(self, epoch: int, next_counter: int) -> "Hypergraph":
+    def _with_runtime_state(self, epoch: int, next_counter: int) -> Hypergraph:
         self.epoch = epoch
         self.id_allocator.next_counter = next_counter
         return self
@@ -185,7 +187,7 @@ class Hypergraph:
     def _validate_role_mapping(
         self,
         edge_type: HyperedgeType,
-        mapping: dict[str, tuple[EntityId, ...] | list[EntityId]],
+        mapping: Mapping[str, Sequence[EntityId]],
         *,
         side: Side,
     ) -> None:
@@ -224,8 +226,8 @@ class Hypergraph:
     def add_edge(
         self,
         type_id: str,
-        tail: dict[str, tuple[EntityId, ...] | list[EntityId]],
-        head: dict[str, tuple[EntityId, ...] | list[EntityId]],
+        tail: Mapping[str, Sequence[EntityId]],
+        head: Mapping[str, Sequence[EntityId]],
         attributes: dict[str, Any] | None = None,
         *,
         entity_id: EntityId | None = None,
@@ -356,23 +358,17 @@ class Hypergraph:
         return {incidence.edge_id for incidence in self.incidences_by_vertex[vertex_id]}
 
     def validate(self) -> None:
-        if isinstance(self.epoch, bool) or not isinstance(self.epoch, int) or self.epoch < 0:
+        if not nonnegative_int(self.epoch):
             raise ValidationError("Graph epoch must be a non-negative integer")
         if (
-            isinstance(self.id_allocator.namespace, bool)
-            or not isinstance(self.id_allocator.namespace, int)
-            or self.id_allocator.namespace < 0
-            or isinstance(self.id_allocator.next_counter, bool)
-            or not isinstance(self.id_allocator.next_counter, int)
-            or self.id_allocator.next_counter < 0
+            not nonnegative_int(self.id_allocator.namespace)
+            or not nonnegative_int(self.id_allocator.next_counter)
         ):
             raise ValidationError("Graph ID allocator state is invalid")
         seen = set(self.vertices) & set(self.edges)
         if seen:
             raise ValidationError(f"IDs used by both vertices and edges: {seen}")
-        expected_vertices_by_type = {
-            type_id: set() for type_id in self.schema.vertex_types
-        }
+        expected_vertices_by_type: dict[str, set[EntityId]] = {type_id: set() for type_id in self.schema.vertex_types}
         for vertex_id, vertex in self.vertices.items():
             if not isinstance(vertex_id, EntityId) or vertex_id != vertex.entity_id:
                 raise ValidationError("Vertex map key does not match entity ID")
@@ -385,7 +381,7 @@ class Hypergraph:
             expected_vertices_by_type[vertex.type_id].add(vertex_id)
         if self.vertices_by_type != expected_vertices_by_type:
             raise ValidationError("Vertex type index is inconsistent")
-        expected_edges_by_type = {type_id: set() for type_id in self.schema.edge_types}
+        expected_edges_by_type: dict[str, set[EntityId]] = {type_id: set() for type_id in self.schema.edge_types}
         rebuilt: dict[EntityId, set[Incidence]] = {vertex_id: set() for vertex_id in self.vertices}
         for edge_id, edge in self.edges.items():
             if not isinstance(edge_id, EntityId) or edge_id != edge.entity_id:

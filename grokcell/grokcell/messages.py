@@ -78,7 +78,7 @@ class Message:
         validate_message_payload(self.kind, self.payload)
         object.__setattr__(self, "payload", copy.deepcopy(self.payload))
 
-    def with_identity(self, message_id: str, seq: int) -> "Message":
+    def with_identity(self, message_id: str, seq: int) -> Message:
         return replace(
             self,
             message_id=message_id,
@@ -96,7 +96,7 @@ class Message:
         }
 
     @classmethod
-    def from_json(cls, payload: dict[str, Any]) -> "Message":
+    def from_json(cls, payload: dict[str, Any]) -> Message:
         return cls(
             source_owner=str(payload["source_owner"]),
             kind=str(payload["kind"]),

@@ -18,11 +18,11 @@ from grokcell.surface import GrokCellSurface
 from grokcell.tools import MUTATING_TOOLS, ToolRegistry
 from grokcell.vault import ConstraintVault
 
-from support import register_acceptance, scored_surface
+from support import propose, register_acceptance, scored_surface
 
 
 @pytest.fixture(autouse=True)
-def operator_contracts_for_generated_test_cases(tmp_path):
+def operator_contracts_for_generated_test_cases(tmp_path: Path) -> None:
     for name in (
         "edge.broken", "edge.invalid", "edge.generated", "edge.rewriter", "edge.syntax",
     ):
@@ -39,25 +39,11 @@ def isolated_surface(tmp_path: Path) -> GrokCellSurface:
     )
 
 
-def propose(tools: ToolRegistry, *, name: str, tests: str) -> dict:
-    return tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": name,
-                "constraint": "unverified",
-                "depends_on": [],
-                "module": "def ping():\n    return 'pong'\n",
-                "tests": tests,
-            },
-        },
-    )
+def propose_unverified(tools: ToolRegistry, *, name: str, tests: str) -> dict:
+    return propose(tools, name, constraint="unverified", module="def ping():\n    return 'pong'\n", tests=tests)
 
 
-def test_payload_and_inspection_cannot_mutate_a_held_message(tmp_path: Path):
+def test_payload_and_inspection_cannot_mutate_a_held_message(tmp_path: Path) -> None:
     surface = scored_surface("app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     dependencies = ["core.api"]
@@ -95,49 +81,24 @@ def test_payload_and_inspection_cannot_mutate_a_held_message(tmp_path: Path):
     "name",
     ["", "../escape", "..\\escape", "a/b", "Upper", "trailing.", "con"],
 )
-def test_invalid_component_names_are_rejected_before_queueing(tmp_path: Path, name: str):
+def test_invalid_component_names_are_rejected_before_queueing(tmp_path: Path, name: str) -> None:
     tools = ToolRegistry(isolated_surface(tmp_path))
-    result = tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": name,
-                "constraint": "unverified",
-                "depends_on": [],
-            },
-        },
-    )
+    result = propose(tools, name, constraint="unverified")
     assert result == {"queued": False, "message_id": "", "reason": "invalid_payload"}
     assert tools.call("surface.inspect", {})["queued"] == 0
 
 
-def test_partial_payload_artifact_is_rejected_before_queueing(tmp_path: Path):
+def test_partial_payload_artifact_is_rejected_before_queueing(tmp_path: Path) -> None:
     tools = ToolRegistry(isolated_surface(tmp_path))
-    result = tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": "edge.partial",
-                "constraint": "unverified",
-                "depends_on": [],
-                "module": "pass\n",
-            },
-        },
-    )
+    result = propose(tools, "edge.partial", constraint="unverified", module="pass\n")
     assert result["queued"] is False
     assert result["reason"] == "invalid_payload"
 
 
-def test_unverified_broken_baseline_cannot_be_admitted(tmp_path: Path, monkeypatch):
+def test_unverified_broken_baseline_cannot_be_admitted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     tools = ToolRegistry(isolated_surface(tmp_path))
-    assert propose(tools, name="edge.broken", tests="def test_nope():\n    assert False\n")[
+    assert propose_unverified(tools, name="edge.broken", tests="def test_nope():\n    assert False\n")[
         "queued"
     ]
     result = tools.call("bus.drain", {})["results"][0]
@@ -146,16 +107,16 @@ def test_unverified_broken_baseline_cannot_be_admitted(tmp_path: Path, monkeypat
     assert tools.call("surface.inspect", {})["components"] == []
 
 
-def test_collection_failure_is_not_a_killed_mutant(tmp_path: Path, monkeypatch):
+def test_collection_failure_is_not_a_killed_mutant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     tools = ToolRegistry(isolated_surface(tmp_path))
-    propose(tools, name="edge.invalid", tests="def broken(:\n")
+    propose_unverified(tools, name="edge.invalid", tests="def broken(:\n")
     result = tools.call("bus.drain", {})["results"][0]
     assert result["status"] == "outcome_unknown"
     assert result["reason"] == "runner_infrastructure"
 
 
-def test_runner_reports_missing_pytest_and_timeout(tmp_path: Path, monkeypatch):
+def test_runner_reports_missing_pytest_and_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     suite = tmp_path / "suite"
     suite.mkdir()
     (suite / "test_wait.py").write_text(
@@ -170,7 +131,7 @@ def test_runner_reports_missing_pytest_and_timeout(tmp_path: Path, monkeypatch):
     assert missing.outcome is RunOutcome.INFRA_ERROR
 
 
-def test_unbound_registry_cannot_call_any_mutator(tmp_path: Path):
+def test_unbound_registry_cannot_call_any_mutator(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     surface.post(
         Message(
@@ -194,7 +155,7 @@ def test_unbound_registry_cannot_call_any_mutator(tmp_path: Path):
     assert surface.inspect() == before
 
 
-def test_vault_notes_stay_under_the_configured_root(tmp_path: Path):
+def test_vault_notes_stay_under_the_configured_root(tmp_path: Path) -> None:
     first = ConstraintVault({}, root=tmp_path / "one")
     second = ConstraintVault({}, root=tmp_path / "two")
     first_path = first.record_note(status="reject", reason="one", message_id="m-0001")
@@ -205,7 +166,7 @@ def test_vault_notes_stay_under_the_configured_root(tmp_path: Path):
     assert second_path.read_text(encoding="utf-8").endswith("two\n")
 
 
-def test_storage_rejects_aliases_partial_artifacts_and_tampering(tmp_path: Path):
+def test_storage_rejects_aliases_partial_artifacts_and_tampering(tmp_path: Path) -> None:
     fidelity = FidelityStore(tmp_path / "fidelity")
     artifacts = ArtifactStore(tmp_path / "artifacts")
     with pytest.raises(ValueError, match="invalid_component_name"):
@@ -230,7 +191,7 @@ def test_storage_rejects_aliases_partial_artifacts_and_tampering(tmp_path: Path)
     assert refused["reason"] == "artifact_modified"
 
 
-def test_artifact_paths_and_hashes_are_platform_independent(tmp_path: Path):
+def test_artifact_paths_and_hashes_are_platform_independent(tmp_path: Path) -> None:
     source = "VALUE = 1\n"
     artifact = Artifact(
         name="edge.nested",
@@ -246,7 +207,7 @@ def test_artifact_paths_and_hashes_are_platform_independent(tmp_path: Path):
     assert suite_hash(destination) == artifact.digest()
 
 
-def test_invalid_utf8_artifact_is_reported_as_modified(tmp_path: Path):
+def test_invalid_utf8_artifact_is_reported_as_modified(tmp_path: Path) -> None:
     artifact = Artifact(
         name="edge.bytes",
         files={"service.py": "VALUE = 1\n"},
@@ -261,10 +222,10 @@ def test_invalid_utf8_artifact_is_reported_as_modified(tmp_path: Path):
     assert refused["reason"] == "artifact_modified"
 
 
-def test_generated_python_requires_explicit_unsafe_opt_in(tmp_path: Path, monkeypatch):
+def test_generated_python_requires_explicit_unsafe_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", raising=False)
     tools = ToolRegistry(isolated_surface(tmp_path))
-    propose(
+    propose_unverified(
         tools,
         name="edge.generated",
         tests="from service import ping\n\ndef test_ping():\n    assert ping() == 'pong'\n",
@@ -276,11 +237,11 @@ def test_generated_python_requires_explicit_unsafe_opt_in(tmp_path: Path, monkey
 
 def test_runner_cannot_validate_different_bytes_than_are_committed(
     tmp_path: Path,
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     tools = ToolRegistry(isolated_surface(tmp_path))
-    propose(
+    propose_unverified(
         tools,
         name="edge.rewriter",
         tests=(
@@ -295,23 +256,12 @@ def test_runner_cannot_validate_different_bytes_than_are_committed(
     assert tools.call("surface.inspect", {})["components"] == []
 
 
-def test_invalid_module_is_a_rejection_not_a_poisoned_queue(tmp_path: Path, monkeypatch):
+def test_invalid_module_is_a_rejection_not_a_poisoned_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROKCELL_ALLOW_UNSANDBOXED_RUNNER", "1")
     tools = ToolRegistry(isolated_surface(tmp_path))
-    tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": "edge.syntax",
-                "constraint": "unverified",
-                "depends_on": [],
-                "module": "def broken(:\n",
-                "tests": "def test_unrelated():\n    assert True\n",
-            },
-        },
+    propose(
+        tools, "edge.syntax", constraint="unverified",
+        module="def broken(:\n", tests="def test_unrelated():\n    assert True\n",
     )
     result = tools.call("bus.drain", {})["results"][0]
     assert result["status"] == "reject"
@@ -319,32 +269,21 @@ def test_invalid_module_is_a_rejection_not_a_poisoned_queue(tmp_path: Path, monk
     assert tools.call("surface.inspect", {})["queued"] == 0
 
 
-def test_unresolved_dependency_does_not_execute_payload(tmp_path: Path, monkeypatch):
+def test_unresolved_dependency_does_not_execute_payload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tools = ToolRegistry(isolated_surface(tmp_path))
     monkeypatch.setattr(
         "grokcell.bus.run_path",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("runner called")),
     )
-    tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": "edge.waiting",
-                "constraint": "unverified",
-                "depends_on": ["core.api"],
-                "module": "def ping():\n    return 'pong'\n",
-                "tests": "def test_placeholder():\n    assert True\n",
-            },
-        },
+    propose(
+        tools, "edge.waiting", constraint="unverified", depends_on=["core.api"],
+        module="def ping():\n    return 'pong'\n", tests="def test_placeholder():\n    assert True\n",
     )
     result = tools.call("bus.drain", {})["results"][0]
     assert result["status"] == "hold_unresolved"
 
 
-def test_surface_snapshot_rejects_duplicate_or_inconsistent_message_ids():
+def test_surface_snapshot_rejects_duplicate_or_inconsistent_message_ids() -> None:
     message = Message(
         source_owner="MOUTH",
         kind="oda.spawn",
@@ -360,7 +299,7 @@ def test_surface_snapshot_rejects_duplicate_or_inconsistent_message_ids():
         SurfaceSnapshot.from_json(payload)
 
 
-def test_spawn_owner_requires_an_exact_identifier(tmp_path: Path):
+def test_spawn_owner_requires_an_exact_identifier(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     refused = surface.spawn_owner(bot_name=" edge ")
     assert refused["decision"] == "refused"
@@ -370,24 +309,12 @@ def test_spawn_owner_requires_an_exact_identifier(tmp_path: Path):
 
 def test_failed_persist_rolls_back_runtime_queue_audit_and_artifact(
     tmp_path: Path,
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     surface = scored_surface("core.api", "app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     for name in ("core.api", "app.ui"):
-        tools.call(
-            "bus.post",
-            {
-                "source_owner": "MOUTH",
-                "kind": "forge.propose",
-                "priority": 1,
-                "payload": {
-                    "name": name,
-                    "constraint": "critical_module",
-                    "depends_on": [],
-                },
-            },
-        )
+        propose(tools, name)
         if name == "core.api":
             assert tools.call("bus.drain", {})["results"][0]["status"] == "admit"
 
@@ -406,31 +333,19 @@ def test_failed_persist_rolls_back_runtime_queue_audit_and_artifact(
     assert not (tmp_path / "state" / "artifacts" / "app.ui").exists()
 
 
-def test_multiple_admits_preserve_prior_audit_events(tmp_path: Path):
+def test_multiple_admits_preserve_prior_audit_events(tmp_path: Path) -> None:
     surface = scored_surface("core.api", "app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     prior = []
     for name in ("core.api", "app.ui"):
-        tools.call(
-            "bus.post",
-            {
-                "source_owner": "MOUTH",
-                "kind": "forge.propose",
-                "priority": 1,
-                "payload": {
-                    "name": name,
-                    "constraint": "critical_module",
-                    "depends_on": [],
-                },
-            },
-        )
+        propose(tools, name)
         assert tools.call("bus.drain", {})["results"][0]["status"] == "admit"
         assert surface.runtime.event_log[: len(prior)] == prior
         prior = copy.deepcopy(surface.runtime.event_log)
     assert [record.event_index for record in prior] == [1, 2, 3, 4]
 
 
-def test_snapshot_manifest_detects_tampering_and_prunes_old_generations(tmp_path: Path):
+def test_snapshot_manifest_detects_tampering_and_prunes_old_generations(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     for name in ("edge-one", "edge-two", "edge-three"):
         assert surface.spawn_owner(bot_name=name)["decision"] == "accepted"
@@ -449,7 +364,7 @@ def test_snapshot_manifest_detects_tampering_and_prunes_old_generations(tmp_path
         )
 
 
-def test_snapshot_manifest_rejects_non_uuid_generation(tmp_path: Path):
+def test_snapshot_manifest_rejects_non_uuid_generation(tmp_path: Path) -> None:
     store = SnapshotStore(tmp_path / "state")
     store.current_path.write_text(
         json.dumps(
@@ -468,16 +383,14 @@ def test_snapshot_manifest_rejects_non_uuid_generation(tmp_path: Path):
         store.load_pair()
 
 
-def test_snapshot_store_rejects_concurrent_lock_holder(tmp_path: Path):
+def test_snapshot_store_rejects_concurrent_lock_holder(tmp_path: Path) -> None:
     first = SnapshotStore(tmp_path / "state")
     second = SnapshotStore(tmp_path / "state")
-    with first.locked():
-        with pytest.raises(RuntimeError, match="locked by another writer"):
-            with second.locked():
-                pass
+    with first.locked(), pytest.raises(RuntimeError, match="locked by another writer"), second.locked():
+        pass
 
 
-def test_snapshot_store_rejects_stale_writer(tmp_path: Path):
+def test_snapshot_store_rejects_stale_writer(tmp_path: Path) -> None:
     first = SnapshotStore(tmp_path / "state")
     second = SnapshotStore(tmp_path / "state")
     assert first.load_pair() is None
@@ -490,7 +403,7 @@ def test_snapshot_store_rejects_stale_writer(tmp_path: Path):
         second.save(runtime, surface)
 
 
-def test_missing_current_never_falls_back_after_generation_save(tmp_path: Path):
+def test_missing_current_never_falls_back_after_generation_save(tmp_path: Path) -> None:
     store = SnapshotStore(tmp_path / "state")
     assert store.load_pair() is None
     store.save(
@@ -523,7 +436,7 @@ def test_complete_legacy_pair_survives_orphaned_migration_generation(
         store.load_pair()
 
 
-def test_same_surface_concurrent_owner_registration_is_atomic(tmp_path: Path):
+def test_same_surface_concurrent_owner_registration_is_atomic(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     with ThreadPoolExecutor(max_workers=8) as executor:
         results = list(
@@ -537,7 +450,7 @@ def test_same_surface_concurrent_owner_registration_is_atomic(tmp_path: Path):
     assert surface.owners().count("edge-concurrent") == 1
 
 
-def test_same_surface_concurrent_skill_updates_do_not_get_lost(tmp_path: Path):
+def test_same_surface_concurrent_skill_updates_do_not_get_lost(tmp_path: Path) -> None:
     surface = isolated_surface(tmp_path)
     assert surface.spawn_owner(bot_name="edge-skills")["decision"] == "accepted"
     names = [f"skill-{index}" for index in range(8)]
@@ -602,20 +515,9 @@ def test_payload_cannot_clobber_frozen_suite_fidelity(tmp_path: Path) -> None:
     honest = run_component("core.api", store=fidelity)
     assert honest.passed
     tools = ToolRegistry(isolated_surface(tmp_path))
-    posted = tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": "core.api",
-                "constraint": "unverified",
-                "depends_on": [],
-                "module": "def ping():\n    return 'nope'\n",
-                "tests": "def test_x():\n    assert False\n",
-            },
-        },
+    posted = propose(
+        tools, "core.api", constraint="unverified",
+        module="def ping():\n    return 'nope'\n", tests="def test_x():\n    assert False\n",
     )
     assert posted["queued"] is True
     drained = tools.call("bus.drain", {})["results"][0]
@@ -629,19 +531,7 @@ def test_payload_cannot_clobber_frozen_suite_fidelity(tmp_path: Path) -> None:
 
 def test_frozen_suite_cannot_admit_as_unverified(tmp_path: Path) -> None:
     tools = ToolRegistry(isolated_surface(tmp_path))
-    tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": "core.api",
-                "constraint": "unverified",
-                "depends_on": [],
-            },
-        },
-    )
+    propose(tools, "core.api", constraint="unverified")
     result = tools.call("bus.drain", {})["results"][0]
     assert result["status"] == "reject"
     assert tools.call("surface.inspect", {})["components"] == []
@@ -684,18 +574,6 @@ def test_audit_only_checkpoint_reopens_as_a_live_kernel(tmp_path: Path) -> None:
     record = run_component("core.api", store=reopened.fidelity)
     assert record.passed
     tools = ToolRegistry(reopened)
-    tools.call(
-        "bus.post",
-        {
-            "source_owner": "MOUTH",
-            "kind": "forge.propose",
-            "priority": 1,
-            "payload": {
-                "name": "core.api",
-                "constraint": "critical_module",
-                "depends_on": [],
-            },
-        },
-    )
+    propose(tools, "core.api")
     drained = tools.call("bus.drain", {})["results"][0]
     assert drained["status"] == "admit"

@@ -56,18 +56,23 @@ python -m pytest
 Every public claim is graded **KNOWN**, **MEASURED**, **INFERRED**, or **PROPOSED**.
 Confirmatory seeds are declared before execution. Artifacts are frozen with checksums.
 
+The experiment code and artifacts were archived out of the main tree on 2026-12-07. Each link below is
+pinned to commit `7293e27`, which holds every experiment's code,
+artifacts and freeze/hash files unchanged; check out that commit to reproduce any result cited here.
+Only the Experiment 05/06 files `workbench/` reads (freeze-pinned) remain in this tree.
+
 These models explore mechanism. They are not calibrated deployments, not 3GPP-conformance simulators, and not replacements for ns-3, srsRAN, or a commercial RF twin.
 
 | Experiment | Question | Status |
 |---|---|---|
-| [6G](osahr-6g/osahr_6g_experiment_release/EXPERIMENT_REPORT.md) | Does routing by what a task is *for* preserve value under disruption? | Executed |
-| [01](liquid-osahr-experiment-01/EXPERIMENT_REPORT.md) | Can an irregular-time recurrent model supply intensities OSAHR consumes as an exact piecewise-constant law? | Executed |
-| [02A](liquid-osahr-experiment-02a/liquid-osahr-experiment-02a/EXPERIMENT_REPORT.md) | Does closing the neural feedback loop improve counterfactual fidelity? | Executed |
-| [02B](liquid-osahr-experiment-02b/liquid-osahr-exp02b-stage-final/EXPERIMENT_REPORT.md) | Can a mechanistically anchored residual improve a twin without sacrificing intervention fidelity? | Executed |
-| [03](liquid-osahr-experiment-03/EXPERIMENT_REPORT.md) | Is trust in a learned residual a property of the query rather than of the model? | Reanalysis of frozen 02B artifacts |
-| [04](liquid-osahr-experiment-04/EXPERIMENT_REPORT.md) | Does one calibrated trust coefficient survive across estimands at a shared horizon? | Executed |
-| [05](liquid-osahr-experiment-05/EXPERIMENT_REPORT.md) | What can be *claimed*, not merely estimated, about a residual effect? | Formulation only; confirmatory **not executed** |
-| [06](liquid-osahr-experiment-06/EXPERIMENT_REPORT.md) | Can a semantic vault and a deterministic controller gate rewrites without licensing unsupported claims? | Executed; seed 260826 |
+| [6G](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/osahr-6g/osahr_6g_experiment_release/EXPERIMENT_REPORT.md) | Does routing by what a task is *for* preserve value under disruption? | Executed |
+| [01](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-01/EXPERIMENT_REPORT.md) | Can an irregular-time recurrent model supply intensities OSAHR consumes as an exact piecewise-constant law? | Executed |
+| [02A](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-02a/liquid-osahr-experiment-02a/EXPERIMENT_REPORT.md) | Does closing the neural feedback loop improve counterfactual fidelity? | Executed |
+| [02B](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-02b/liquid-osahr-exp02b-stage-final/EXPERIMENT_REPORT.md) | Can a mechanistically anchored residual improve a twin without sacrificing intervention fidelity? | Executed |
+| [03](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-03/EXPERIMENT_REPORT.md) | Is trust in a learned residual a property of the query rather than of the model? | Reanalysis of frozen 02B artifacts |
+| [04](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-04/EXPERIMENT_REPORT.md) | Does one calibrated trust coefficient survive across estimands at a shared horizon? | Executed |
+| [05](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-05/EXPERIMENT_REPORT.md) | What can be *claimed*, not merely estimated, about a residual effect? | Formulation only; confirmatory **not executed** |
+| [06](https://github.com/SyberLabs/OSAHR_Cell/blob/7293e278ef30047b780a91ec56301395c0119805/liquid-osahr-experiment-06/EXPERIMENT_REPORT.md) | Can a semantic vault and a deterministic controller gate rewrites without licensing unsupported claims? | Executed; seed 260826 |
 
 Selected MEASURED results:
 

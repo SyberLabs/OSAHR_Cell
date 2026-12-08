@@ -29,7 +29,7 @@ class FidelityRecord:
         }
 
     @classmethod
-    def from_json(cls, payload: dict) -> "FidelityRecord":
+    def from_json(cls, payload: dict) -> FidelityRecord:
         passed = payload["passed"]
         exit_code = payload["exit_code"]
         if (
@@ -67,7 +67,7 @@ class FidelityStore:
         self.root.mkdir(parents=True, exist_ok=True)
 
     @classmethod
-    def load(cls, root: Path | None = None) -> "FidelityStore":
+    def load(cls, root: Path | None = None) -> FidelityStore:
         if root is not None:
             return cls(Path(root))
         env = os.environ.get("GROKCELL_FIDELITY_DIR")

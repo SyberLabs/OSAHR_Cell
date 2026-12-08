@@ -5,16 +5,24 @@ from __future__ import annotations
 import copy
 import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from .adaptive import AdaptiveParameter, AdaptiveRegistry
 from .boundary import BoundaryState
 from .canonical import stable_hash, validate_state_value
+from .checks import finite_number, nonnegative_int, nonnegative_number
 from .errors import ValidationError
 from .graph import Hypergraph
 from .meta import RuleTemplate
 from .pattern import Rule
 from .schedulers import SchedulerKind
+
+_POSITIVE_INTS = ("max_events", "max_matches_per_rule", "max_events_per_time_window", "max_thinning_windows_per_plan")
+_NONNEGATIVE_INTS = ("max_vertices", "max_edges", "max_incidences")
+_CHOICES = {
+    "invalid_hazard_policy": ("raise", "disable_occurrence"),
+    "matcher_backend": ("incremental", "reference"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,76 +36,39 @@ class RuntimeConfig:
     max_simulation_time: float = math.inf
     max_events_per_time_window: int = 100_000
     explosion_window: float = 1e-12
-    invalid_hazard_policy: str = "raise"  # raise | disable_occurrence
+    invalid_hazard_policy: Literal["raise", "disable_occurrence"] = "raise"
 
     scheduler: SchedulerKind | str = SchedulerKind.DIRECT_SSA
-    matcher_backend: str = "incremental"  # incremental | reference
+    matcher_backend: Literal["incremental", "reference"] = "incremental"
     incremental_verify: bool = False
 
     thinning_window: float = 1.0
     max_thinning_windows_per_plan: int = 100_000
 
     def __post_init__(self) -> None:
-        positive_ints = {
-            "max_events": self.max_events,
-            "max_matches_per_rule": self.max_matches_per_rule,
-            "max_events_per_time_window": self.max_events_per_time_window,
-            "max_thinning_windows_per_plan": self.max_thinning_windows_per_plan,
-        }
-        nonnegative_ints = {
-            "max_vertices": self.max_vertices,
-            "max_edges": self.max_edges,
-            "max_incidences": self.max_incidences,
-        }
-        for name, value in positive_ints.items():
-            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        for name in _POSITIVE_INTS:
+            if not nonnegative_int(getattr(self, name)) or getattr(self, name) == 0:
                 raise ValueError(f"{name} must be a positive integer")
-        for name, value in nonnegative_ints.items():
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        for name in _NONNEGATIVE_INTS:
+            if not nonnegative_int(getattr(self, name)):
                 raise ValueError(f"{name} must be a non-negative integer")
-        if (
-            isinstance(self.max_total_activity, bool)
-            or not isinstance(self.max_total_activity, (int, float))
-            or not math.isfinite(self.max_total_activity)
-            or self.max_total_activity < 0.0
-        ):
+        if not nonnegative_number(self.max_total_activity):
             raise ValueError("max_total_activity must be finite and non-negative")
-        if (
-            isinstance(self.max_simulation_time, bool)
-            or not isinstance(self.max_simulation_time, (int, float))
-            or math.isnan(self.max_simulation_time)
-            or self.max_simulation_time < 0.0
-        ):
+        limit = self.max_simulation_time
+        if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not limit >= 0.0:
             raise ValueError("max_simulation_time must be non-negative and not NaN")
-        if (
-            isinstance(self.explosion_window, bool)
-            or not isinstance(self.explosion_window, (int, float))
-            or not math.isfinite(self.explosion_window)
-            or self.explosion_window < 0.0
-        ):
+        if not nonnegative_number(self.explosion_window):
             raise ValueError("explosion_window must be finite and non-negative")
         if not isinstance(self.incremental_verify, bool):
             raise ValueError("incremental_verify must be boolean")
-        if not isinstance(self.invalid_hazard_policy, str) or self.invalid_hazard_policy not in {
-            "raise",
-            "disable_occurrence",
-        }:
-            raise ValueError("invalid_hazard_policy must be raise or disable_occurrence")
-        if not isinstance(self.matcher_backend, str) or self.matcher_backend not in {
-            "incremental",
-            "reference",
-        }:
-            raise ValueError("matcher_backend must be incremental or reference")
+        for name, choices in _CHOICES.items():
+            if getattr(self, name) not in choices:
+                raise ValueError(f"{name} must be {' or '.join(choices)}")
         try:
             SchedulerKind(self.scheduler)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"Unknown scheduler {self.scheduler!r}") from exc
-        if (
-            isinstance(self.thinning_window, bool)
-            or not isinstance(self.thinning_window, (int, float))
-            or not math.isfinite(self.thinning_window)
-            or self.thinning_window <= 0.0
-        ):
+        if not finite_number(self.thinning_window) or self.thinning_window <= 0.0:
             raise ValueError("thinning_window must be finite and positive")
 
     @property
@@ -155,9 +126,7 @@ class Model:
     hash: str = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.graph, Hypergraph) or not isinstance(
-            self.boundary, BoundaryState
-        ):
+        if not isinstance(self.graph, Hypergraph) or not isinstance(self.boundary, BoundaryState):
             raise ValidationError("Model graph and boundary have invalid types")
         self.graph = copy.deepcopy(self.graph)
         self.boundary = copy.deepcopy(self.boundary)
@@ -179,26 +148,20 @@ class Model:
                     raise ValidationError(f"Rule {rule.rule_id!r} hash is stale")
             for template in self.rule_templates:
                 if stable_hash(template.prototype.to_canonical()) != template.prototype.hash:
-                    raise ValidationError(
-                        f"Rule template {template.template_id!r} prototype hash is stale"
-                    )
+                    raise ValidationError(f"Rule template {template.template_id!r} prototype hash is stale")
         except (TypeError, ValueError) as exc:
             raise ValidationError("Model contains non-canonical authoritative state") from exc
-        rule_ids = [rule.rule_id for rule in self.rules]
-        if len(rule_ids) != len(set(rule_ids)):
+        if len({rule.rule_id for rule in self.rules}) != len(self.rules):
             raise ValidationError("Duplicate rule IDs")
-        template_ids = [template.template_id for template in self.rule_templates]
-        if len(template_ids) != len(set(template_ids)):
+        if len({template.template_id for template in self.rule_templates}) != len(self.rule_templates):
             raise ValidationError("Duplicate rule template IDs")
         self.boundary.validate(set(self.graph.vertices))
         for handle in self.boundary.handles.values():
-            if handle.binding is not None:
-                vertex_type = self.graph.vertices[handle.binding].type_id
-                if not self.graph.schema.is_vertex_compatible(vertex_type, handle.interface_type):
-                    raise ValidationError(
-                        f"Boundary {handle.handle_id!r} expects {handle.interface_type}, "
-                        f"got {vertex_type}"
-                    )
+            if handle.binding is None:
+                continue
+            vertex_type, expected = self.graph.vertices[handle.binding].type_id, handle.interface_type
+            if not self.graph.schema.is_vertex_compatible(vertex_type, expected):
+                raise ValidationError(f"Boundary {handle.handle_id!r} expects {expected}, got {vertex_type}")
         AdaptiveRegistry(self.adaptive_parameters).validate(self.parameters)
         object.__setattr__(self, "hash", stable_hash(self.to_canonical()))
 

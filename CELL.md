@@ -33,9 +33,8 @@ Map of this tree
 ----------------
 Kernel          osahr/                         OSAHR Python 0.2
 Architecture    ARCHITECTURE.md
-6G twin         osahr-6g/
-Liquid 01–06    liquid-osahr-experiment-0*/
-Exp 06 report   liquid-osahr-experiment-06/EXPERIMENT_REPORT.md
+Experiments     archived: commit 7293e27
+Exp 05/06 pins  liquid-osahr-experiment-0[56]/  freeze-pinned files workbench/ reads
 Ledger          research_directions/INDEX.txt  not science
 GrokCell skills .cursor/skills/
 GrokCell surface grokcell/                     prototype host grokbots run

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .fidelity import FidelityRecord, FidelityStore
 from .protocol import SUITE_BY_COMPONENT, WORLD_DIR
+import contextlib
 
 TEST_TIMEOUT_SECONDS = 30.0
 UNSANDBOXED_RUNNER_ENV = "GROKCELL_ALLOW_UNSANDBOXED_RUNNER"
@@ -124,10 +125,8 @@ def _capture(command: list[str], *, cwd: Path | None, env: dict[str, str] | None
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
-            try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=min(0.1, remaining))
-            except subprocess.TimeoutExpired:
-                pass
         if output_limit.is_set():
             _terminate_process_tree(proc)
             outcome, exit_code = RunOutcome.OUTPUT_LIMIT, -1
@@ -275,7 +274,7 @@ def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
         system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         taskkill = system_root / "System32" / "taskkill.exe"
         if taskkill.is_file():
-            try:
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
                 subprocess.run(
                     [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
                     stdout=subprocess.DEVNULL,
@@ -283,18 +282,14 @@ def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
                     check=False,
                     timeout=5.0,
                 )
-            except (OSError, subprocess.TimeoutExpired):
-                pass
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             return
     if process.poll() is None:
-        try:
+        with contextlib.suppress(OSError):
             process.kill()
-        except OSError:
-            pass
 
 
 def _bounded_timeout(requested: float) -> float:
@@ -330,13 +325,6 @@ def suite_hash(path: Path) -> str:
         digest.update(file.read_bytes())
         digest.update(b"\0")
     return digest.hexdigest()
-
-
-def current_suite_hash(name: str) -> str | None:
-    path = suite_path(name)
-    if path is None:
-        return None
-    return suite_hash(path)
 
 
 def pytest_suite(

@@ -17,7 +17,7 @@ def transitions(snapshot, state):
 
 
 class DirectSSA:
-    def __init__(self, snapshot, seed):
+    def __init__(self, snapshot, seed) -> None:
         self.snapshot = snapshot
         self.state = list(snapshot.initial)
         self.time = 0.0

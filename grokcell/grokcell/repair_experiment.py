@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -12,19 +11,20 @@ import tempfile
 import time
 from pathlib import Path
 
+from osahr.checks import finite_number, nonnegative_number
+
 from .artifact import Artifact, read_text_exact
 from .fidelity import FidelityStore
 from .messages import Message
 from .repair_adapters import QwenBuilder
-from .repair_fixture import (COMPONENTS, CONTRACT_ROOT, DEPENDENCIES, PUBLIC_END_TO_END,
-                             SEED_SOURCES, SEED_VARIANT)
-from .repair_guard import validate_module
 from .repair_attempts import AttemptStore
-from .repair_policy import (DecisionState, deterministic_choice, digest,
-                            legal_candidates, validate_choice)
-from .runner import DEADLINE_ENV, RunOutcome, SANDBOX_IMAGE_ENV, isolated_call, pytest_suite
+from .repair_fixture import COMPONENTS, CONTRACT_ROOT, DEPENDENCIES, PUBLIC_END_TO_END, SEED_SOURCES, SEED_VARIANT
+from .repair_guard import validate_module
+from .repair_policy import Candidate, DecisionState, deterministic_choice, digest, legal_candidates, validate_choice
+from .runner import DEADLINE_ENV, SANDBOX_IMAGE_ENV, RunOutcome, isolated_call, pytest_suite
 from .surface import GrokCellSurface
 
+_BLOCKING_WORDS = ("infrastructure", "timeout", "sandbox", "output_limit", "cleanup_failed")
 CONTRACT_FILES = {component: (
     CONTRACT_ROOT / "held_out" / f"acceptance_hidden_{component}.py")
     for component in COMPONENTS}
@@ -92,8 +92,7 @@ class Budget:
                           "max_input_tokens_per_call"}
         for key in required - {"sandbox_image"}:
             value = values[key]
-            if (isinstance(value, bool) or not isinstance(value, (int, float))
-                    or not math.isfinite(value) or value <= 0
+            if (not finite_number(value) or value <= 0
                     or (key in integer_fields and type(value) is not int)):
                 raise ValueError(f"positive budget value required: {key}")
         self.started = time.monotonic()
@@ -399,56 +398,12 @@ class Episode:
         status, reason, binding = "incomplete", "", ""
         limit = int(self.budget.config["max_worker_attempts"]) + 3
         for step in range(limit):
-            self.observations.clear()
-            for component in COMPONENTS:
-                if any(dep not in self.manifest for dep in DEPENDENCIES[component]):
-                    continue
-                if self.manifest.get(component) == self._current_revision(component):
-                    continue
-                public = self._run_files({"service.py": self.sources[component],
-                                          "test_public.py": self._frozen_text(PUBLIC_FILES[component])},
-                                         public=True)
-                if public.outcome is not RunOutcome.PASS:
-                    if public.outcome is not RunOutcome.TESTS_FAILED:
-                        status, reason = "blocked", public.outcome.value
-                        break
-                    detail = _public_diagnostic(public)
-                    self.observations.append({"component": component, "status": "tests_failed",
-                                              "diagnostic": detail})
-                    self._mark_evaluation(component, "public_failed", detail)
-                    continue
-                oracle_outcome, oracle_reason = self._host_oracle(component)
-                if oracle_outcome != "pass":
-                    if oracle_outcome == "infra_error":
-                        status, reason = "blocked", oracle_reason
-                        break
-                    self.observations.append({"component": component, "status": "tests_failed",
-                                              "diagnostic": "independent_contract_failed"})
-                    self._mark_evaluation(component, oracle_outcome, oracle_reason)
-                    continue
-                outcome, detail = self._admit(component)
-                self._mark_evaluation(component, outcome, detail)
-                if outcome != "admit":
-                    if (outcome in {"outcome_unknown", "hold_unresolved"}
-                            or any(word in detail for word in (
-                                "infrastructure", "timeout", "sandbox", "output_limit",
-                                "cleanup_failed"))):
-                        status, reason = "blocked", detail
-                        break
-                    self.observations.append({"component": component, "status": "tests_failed",
-                                              "diagnostic": detail})
-            if status == "blocked":
+            blocked = self._evaluate_components()
+            if blocked is not None:
+                status, reason = "blocked", blocked
                 break
             if len(self.manifest) == len(COMPONENTS):
-                status, reason, binding = self._end_to_end()
-                if status == "pass":
-                    status, reason = "accepted", "component_and_end_to_end_gates_passed"
-                    break
-                if status in {"infra_error", "timeout", "sandbox_required",
-                              "output_limit", "cleanup_failed"}:
-                    status, reason = "blocked", status
-                    break
-                status, reason = "unsupported", "end_to_end_only_failure_requires_public_target_diagnostic"
+                status, reason, binding = self._end_to_end_verdict()
                 break
             state = DecisionState(
                 manifest=dict(self.manifest), observations=tuple(self.observations),
@@ -472,65 +427,10 @@ class Episode:
             if choice.action != "REPAIR_COMPONENT":
                 status, reason = "blocked", "unsupported_repair_action"
                 break
-            target = choice.target
             if not self.budget.can_call(2048):
                 status, reason = "blocked", "worker_budget_unavailable"
                 break
-            self.worker_attempts += 1
-            record_id = f"{digest(str(self.root))[:12]}.{self.variant}.a{step:03d}"
-            target_diagnostic = next((str(item.get("diagnostic", "")) for item in self.observations
-                                      if item.get("component") == target), "")
-            started_record = {"id": record_id, "status": "started", "target": target,
-                              "action": choice.action, "base_hash": hashlib.sha256(
-                                  self.sources[target].encode()).hexdigest(),
-                              "dependency_manifest": dict(self.manifest),
-                              "contract_hash": digest(self.contracts),
-                              "environment_hash": hashlib.sha256(
-                                  self.budget.config["sandbox_image"].encode()).hexdigest(),
-                              "failure_signature": target_diagnostic}
-            self.attempts.write(started_record)
-            diagnostic = target_diagnostic
-            try:
-                self.qwen.timeout = min(self.qwen.timeout, self.budget.remaining_seconds())
-                reply = self.budget.call(2048, lambda: self.qwen.propose(
-                    component=target, source=self.sources[target],
-                    contract=self._frozen_text(CONTRACT_ROOT / "PUBLIC_CONTRACT.md"),
-                    diagnostic=diagnostic, max_tokens=2048))
-                proposal = reply.value
-                proposal = {key: value.replace("\r\n", "\n").replace("\r", "\n")
-                            for key, value in proposal.items()}
-                validate_module(proposal["module"])
-                compile(proposal["module"], "service.py", "exec")
-                compile(proposal["tests"], "test_service.py", "exec")
-                candidate_hash = digest(proposal)
-                if any(item.get("candidate_hash") == candidate_hash for item in self.attempt_history):
-                    raise ValueError("duplicate_failed_patch")
-                self.sources[target] = proposal["module"]
-                self.candidate_tests[target] = proposal["tests"]
-                predecessor = self.manifest.pop(target, None)
-                for downstream in COMPONENTS:
-                    if target in DEPENDENCIES[downstream] or any(
-                            dep not in self.manifest for dep in DEPENDENCIES[downstream]):
-                        self.manifest.pop(downstream, None)
-                proposal_dir = self.state_root / "repair_attempts" / record_id
-                proposal_dir.mkdir()
-                (proposal_dir / "service.py").write_text(
-                    proposal["module"], encoding="utf-8", newline="")
-                (proposal_dir / "test_service.py").write_text(
-                    proposal["tests"], encoding="utf-8", newline="")
-                started_record.update({"status": "proposal_ready", "candidate_hash": candidate_hash,
-                                       "observed_outcome": "proposed_pending_evaluation",
-                                       "predecessor_revision": predecessor,
-                                       "proposal_dir": str(proposal_dir.relative_to(self.state_root)),
-                                        "qwen": {"model": reply.model, "usage": reply.usage,
-                                                 "revision": reply.revision,
-                                                 "elapsed_ms": reply.elapsed_ms,
-                                                "request_id": reply.request_id}})
-            except (RuntimeError, ValueError, SyntaxError) as exc:
-                started_record.update({"status": "finished", "observed_outcome": "proposal_failed",
-                                       "error": str(exc)[:120]})
-            self.attempts.write(started_record, expected_status="started")
-            self.attempt_history.append(started_record)
+            self._attempt_repair(step, choice)
             if self.budget.unknown_cost or self.budget.limit_breached:
                 status, reason = "blocked", "worker_cost_or_limit_uncertain"
                 break
@@ -542,6 +442,103 @@ class Episode:
                 "observations": self.observations, "decisions": decisions,
                 "attempts": self.attempt_history,
                 "budget": self.budget.summary()}
+
+    def _evaluate_components(self) -> str | None:
+        """Gate every unblocked, changed component; return a blocking reason or None."""
+        self.observations.clear()
+        for component in COMPONENTS:
+            unready = any(dep not in self.manifest for dep in DEPENDENCIES[component])
+            if unready or self.manifest.get(component) == self._current_revision(component):
+                continue
+            blocked = self._evaluate_component(component)
+            if blocked is not None:
+                return blocked
+        return None
+
+    def _failed(self, component: str, diagnostic: str) -> None:
+        self.observations.append({"component": component, "status": "tests_failed", "diagnostic": diagnostic})
+
+    def _evaluate_component(self, component: str) -> str | None:
+        public = self._run_files({"service.py": self.sources[component],
+                                  "test_public.py": self._frozen_text(PUBLIC_FILES[component])},
+                                 public=True)
+        if public.outcome is not RunOutcome.PASS:
+            if public.outcome is not RunOutcome.TESTS_FAILED:
+                return str(public.outcome.value)
+            detail = _public_diagnostic(public)
+            self._failed(component, detail)
+            self._mark_evaluation(component, "public_failed", detail)
+            return None
+        oracle_outcome, oracle_reason = self._host_oracle(component)
+        if oracle_outcome != "pass":
+            if oracle_outcome == "infra_error":
+                return oracle_reason
+            self._failed(component, "independent_contract_failed")
+            self._mark_evaluation(component, oracle_outcome, oracle_reason)
+            return None
+        outcome, detail = self._admit(component)
+        self._mark_evaluation(component, outcome, detail)
+        if outcome == "admit":
+            return None
+        if outcome in {"outcome_unknown", "hold_unresolved"} or any(word in detail for word in _BLOCKING_WORDS):
+            return detail
+        self._failed(component, detail)
+        return None
+
+    def _end_to_end_verdict(self) -> tuple[str, str, str]:
+        status, reason, binding = self._end_to_end()
+        if status == "pass":
+            return "accepted", "component_and_end_to_end_gates_passed", binding
+        if status in {"infra_error", "timeout", "sandbox_required", "output_limit", "cleanup_failed"}:
+            return "blocked", status, binding
+        return "unsupported", "end_to_end_only_failure_requires_public_target_diagnostic", binding
+
+    def _attempt_repair(self, step: int, choice: Candidate) -> None:
+        target = choice.target
+        self.worker_attempts += 1
+        record_id = f"{digest(str(self.root))[:12]}.{self.variant}.a{step:03d}"
+        target_diagnostic = next((str(item.get("diagnostic", "")) for item in self.observations
+                                  if item.get("component") == target), "")
+        started_record = {"id": record_id, "status": "started", "target": target, "action": choice.action,
+                          "base_hash": hashlib.sha256(self.sources[target].encode()).hexdigest(),
+                          "dependency_manifest": dict(self.manifest), "contract_hash": digest(self.contracts),
+                          "environment_hash": hashlib.sha256(self.budget.config["sandbox_image"].encode()).hexdigest(),
+                          "failure_signature": target_diagnostic}
+        self.attempts.write(started_record)
+        try:
+            self.qwen.timeout = min(self.qwen.timeout, self.budget.remaining_seconds())
+            reply = self.budget.call(2048, lambda: self.qwen.propose(
+                component=target, source=self.sources[target],
+                contract=self._frozen_text(CONTRACT_ROOT / "PUBLIC_CONTRACT.md"),
+                diagnostic=target_diagnostic, max_tokens=2048))
+            proposal = {key: value.replace("\r\n", "\n").replace("\r", "\n") for key, value in reply.value.items()}
+            validate_module(proposal["module"])
+            compile(proposal["module"], "service.py", "exec")
+            compile(proposal["tests"], "test_service.py", "exec")
+            candidate_hash = digest(proposal)
+            if any(item.get("candidate_hash") == candidate_hash for item in self.attempt_history):
+                raise ValueError("duplicate_failed_patch")
+            self.sources[target] = proposal["module"]
+            self.candidate_tests[target] = proposal["tests"]
+            predecessor = self.manifest.pop(target, None)
+            for downstream in COMPONENTS:
+                if target in DEPENDENCIES[downstream] or any(
+                        dep not in self.manifest for dep in DEPENDENCIES[downstream]):
+                    self.manifest.pop(downstream, None)
+            proposal_dir = self.state_root / "repair_attempts" / record_id
+            proposal_dir.mkdir()
+            (proposal_dir / "service.py").write_text(proposal["module"], encoding="utf-8", newline="")
+            (proposal_dir / "test_service.py").write_text(proposal["tests"], encoding="utf-8", newline="")
+            started_record.update({"status": "proposal_ready", "candidate_hash": candidate_hash,
+                                   "observed_outcome": "proposed_pending_evaluation", "predecessor_revision": predecessor,
+                                   "proposal_dir": str(proposal_dir.relative_to(self.state_root)),
+                                   "qwen": {"model": reply.model, "usage": reply.usage, "revision": reply.revision,
+                                            "elapsed_ms": reply.elapsed_ms, "request_id": reply.request_id}})
+        except (RuntimeError, ValueError, SyntaxError) as exc:
+            started_record.update({"status": "finished", "observed_outcome": "proposal_failed",
+                                   "error": str(exc)[:120]})
+        self.attempts.write(started_record, expected_status="started")
+        self.attempt_history.append(started_record)
 
 
 def write_terminal(root: Path, result: dict) -> None:
@@ -578,8 +575,7 @@ def verify_terminal(root: Path, row: dict, contracts: dict[str, str],
         value = budget.get(key)
         if value is None and key == "estimated_total_usd" and allow_unknown:
             continue
-        if (isinstance(value, bool) or not isinstance(value, (int, float))
-                or not math.isfinite(value) or value < 0):
+        if not nonnegative_number(value):
             raise ValueError("invalid_terminal_cost")
     if row.get("status") != "accepted":
         return

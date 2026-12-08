@@ -9,7 +9,7 @@ from grokcell.tools import ToolRegistry, TOOL_SCHEMAS
 from support import scored_surface
 
 
-def test_tool_ports_are_not_occurrence_types():
+def test_tool_ports_are_not_occurrence_types() -> None:
     assert "oda.spawn" in TOOL_SCHEMAS
     surface = GrokCellSurface.open()
     tools = ToolRegistry(surface)
@@ -20,7 +20,7 @@ def test_tool_ports_are_not_occurrence_types():
     assert "assemble-component" in rule_ids
 
 
-def test_constraints_outrank_priority(tmp_path: Path):
+def test_constraints_outrank_priority(tmp_path: Path) -> None:
     from grokcell.fidelity import FidelityStore
 
     surface = GrokCellSurface.open(fidelity=FidelityStore(tmp_path))
@@ -60,7 +60,7 @@ def test_constraints_outrank_priority(tmp_path: Path):
     assert inspect["bots_spawned"] == 1
 
 
-def test_missing_dependency_holds(tmp_path: Path):
+def test_missing_dependency_holds(tmp_path: Path) -> None:
     surface = scored_surface("app.ui", root=tmp_path)
     tools = ToolRegistry(surface)
     tools.call(
@@ -83,7 +83,7 @@ def test_missing_dependency_holds(tmp_path: Path):
     assert inspect["hold_queue"] == 1
 
 
-def test_unverified_critical_is_rejected(tmp_path: Path):
+def test_unverified_critical_is_rejected(tmp_path: Path) -> None:
     from grokcell.fidelity import FidelityStore
 
     surface = GrokCellSurface.open(fidelity=FidelityStore(tmp_path))
@@ -109,7 +109,7 @@ def test_unverified_critical_is_rejected(tmp_path: Path):
     assert inspect["components"] == []
 
 
-def test_unknown_constraint_is_outcome_unknown():
+def test_unknown_constraint_is_outcome_unknown() -> None:
     surface = GrokCellSurface.open()
     posted = surface.post(
         Message(

@@ -16,16 +16,17 @@ import copy
 import heapq
 import math
 from collections import deque
-from typing import Any, Callable, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from .adaptive import AdaptiveRegistry
 from .boundary import (
     BoundaryDirection,
-    BoundaryState,
     ExternalEvent,
     OutputEvent,
 )
 from .canonical import stable_hash, validate_state_value
+from .checks import nonnegative_int
 from .commit import (
     fire_internal,
     process_external,
@@ -34,27 +35,30 @@ from .commit import (
 )
 from .errors import ReplayError, ResourceLimitError, SchedulerError, ValidationError
 from .events import EventKind, EventRecord, StepResult, StepStatus
-from .graph import GraphDelta, Hypergraph
+from .graph import GraphDelta
 from .matcher import Match, Matcher
 from .meta import MetaRuleAction, MetaRuleEvent
 from .model import Model, RuntimeConfig
 from .observables import Observable
 from .occurrence import Occurrence, OccurrenceDelta, OccurrenceIndex, OccurrenceKey
-from .pattern import Rule, StateAssignment
+from .pattern import Rule
 from .pending_validation import validate_pending_event
 from .rewrite import RewriteEngine, RewriteResult
 from .rng import RandomDraw, RandomStreams
 from .runtime_state import (
     EnabledOccurrence,
     PendingInternalEvent,
-    PlanCheckpoint as _PlanCheckpoint,
     RuntimeSnapshot,
     ScheduledAdaptation,
+)
+from .runtime_state import (
+    PlanCheckpoint as _PlanCheckpoint,
+)
+from .runtime_state import (
     StepCheckpoint as _StepCheckpoint,
 )
 from .schedulers import (
     NextReactionScheduler,
-    NextReactionSnapshot,
     SchedulerKind,
     ThinningAudit,
     plan_thinning_event,
@@ -72,9 +76,7 @@ class Runtime:
         config: RuntimeConfig | None = None,
     ) -> None:
         if (
-            isinstance(root_seed, bool)
-            or not isinstance(root_seed, int)
-            or root_seed < 0
+            not nonnegative_int(root_seed)
             or root_seed >= 1 << 128
         ):
             raise ValueError("root_seed must be an unsigned 128-bit integer")
@@ -516,10 +518,8 @@ class Runtime:
                 (update.simulation_time, 1, update.source_sequence, "adaptation", update)
             )
         if self.meta_queue:
-            event = self.meta_queue[0]
-            candidates.append(
-                (event.simulation_time, 2, event.source_sequence, "meta", event)
-            )
+            meta_event = self.meta_queue[0]
+            candidates.append((meta_event.simulation_time, 2, meta_event.source_sequence, "meta", meta_event))
         if not candidates:
             return None
         _, _, _, kind, item = min(candidates)
@@ -788,9 +788,8 @@ class Runtime:
                     deterministic[1].simulation_time if deterministic is not None else math.inf
                 )
                 internal_time = pending.absolute_time if pending is not None else math.inf
-                next_time: float | None = min(internal_time, deterministic_time)
-                if math.isinf(next_time):
-                    next_time = None
+                nearest = min(internal_time, deterministic_time)
+                next_time = None if math.isinf(nearest) else nearest
             else:
                 next_time = self.peek_next_event_time()
             if next_time is None or next_time > target_time:
@@ -801,25 +800,6 @@ class Runtime:
                 records.append(result.event)
             if result.status is StepStatus.ABSORBED:
                 self.time = target_time
-                break
-        return records
-
-    def run_until(
-        self,
-        predicate: Callable[["Runtime"], bool],
-        *,
-        max_events: int | None = None,
-    ) -> list[EventRecord]:
-        self._require_continuation()
-        records: list[EventRecord] = []
-        limit = self.config.max_events if max_events is None else max_events
-        while not predicate(self):
-            if len(records) >= limit:
-                raise ResourceLimitError("run_until event limit reached")
-            result = self.step()
-            if result.event is not None:
-                records.append(result.event)
-            if result.status is StepStatus.ABSORBED:
                 break
         return records
 
@@ -906,10 +886,11 @@ class Runtime:
         snapshot: RuntimeSnapshot,
         *,
         config: RuntimeConfig | None = None,
-    ) -> "Runtime":
+    ) -> Runtime:
         from .snapshot_restore import restore_runtime
 
-        return restore_runtime(cls, model, snapshot, config=config)
+        runtime: Runtime = restore_runtime(cls, model, snapshot, config=config)
+        return runtime
 
     @classmethod
     def replay_deltas(
@@ -919,7 +900,7 @@ class Runtime:
         records: Iterable[EventRecord],
         *,
         config: RuntimeConfig | None = None,
-    ) -> "Runtime":
+    ) -> Runtime:
         runtime = cls.from_snapshot(model, initial_snapshot, config=config)
         runtime.pending_internal = None
         runtime._pending_integrity = None

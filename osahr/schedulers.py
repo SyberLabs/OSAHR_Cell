@@ -14,8 +14,10 @@ import heapq
 import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
+from .checks import finite_number, nonnegative_int, nonnegative_number
 from .errors import HazardBoundError, ResourceLimitError, SchedulerError
 from .graph import Hypergraph
 from .occurrence import Occurrence, OccurrenceIndex, OccurrenceKey
@@ -100,14 +102,23 @@ class NextReactionScheduler:
     ) -> None:
         self.channels.clear()
         self._heap.clear()
-        for key in sorted(occurrences, key=lambda item: (item.rule_id, item.match_id)):
-            occurrence = occurrences[key]
+        self._birth(occurrences, set(occurrences), now=now, random=random)
+
+    def _birth(
+        self,
+        occurrences: Mapping[OccurrenceKey, Occurrence],
+        keys: set[OccurrenceKey],
+        *,
+        now: float,
+        random: RandomStreams,
+    ) -> None:
+        for key in sorted(keys, key=lambda item: (item.rule_id, item.match_id)):
             threshold, _ = self._new_threshold(
                 random, f"channel_birth:{key.rule_id}:{key.match_id}"
             )
             channel = NextReactionChannel(
                 key=key,
-                hazard=occurrence.hazard,
+                hazard=occurrences[key].hazard,
                 internal_time=0.0,
                 threshold=threshold,
                 last_update_time=now,
@@ -135,23 +146,7 @@ class NextReactionScheduler:
             self.channels[key].advance_to(now)
             del self.channels[key]
 
-        new_keys = next_keys - current_keys
-        for key in sorted(new_keys, key=lambda item: (item.rule_id, item.match_id)):
-            occurrence = occurrences[key]
-            threshold, _ = self._new_threshold(
-                random, f"channel_birth:{key.rule_id}:{key.match_id}"
-            )
-            channel = NextReactionChannel(
-                key=key,
-                hazard=occurrence.hazard,
-                internal_time=0.0,
-                threshold=threshold,
-                last_update_time=now,
-                planned_time=math.inf,
-            )
-            channel.replan(now)
-            self.channels[key] = channel
-            self._push(channel)
+        self._birth(occurrences, next_keys - current_keys, now=now, random=random)
 
         if force_all or changed is None:
             update_keys = next_keys & current_keys
@@ -215,33 +210,20 @@ class NextReactionScheduler:
         )
 
     def restore(self, snapshot: NextReactionSnapshot) -> None:
-        if not isinstance(snapshot, NextReactionSnapshot) or not isinstance(
-            snapshot.channels, dict
-        ):
+        if not isinstance(snapshot, NextReactionSnapshot) or not isinstance(snapshot.channels, dict):
             raise SchedulerError("Invalid next-reaction snapshot")
         for key, channel in snapshot.channels.items():
-            if (
-                not isinstance(key, OccurrenceKey)
-                or not isinstance(channel, NextReactionChannel)
-                or key != channel.key
-                or not math.isfinite(channel.hazard)
-                or channel.hazard < 0.0
-                or not math.isfinite(channel.internal_time)
-                or channel.internal_time < 0.0
-                or not math.isfinite(channel.threshold)
-                or channel.threshold <= 0.0
-                or not math.isfinite(channel.last_update_time)
-                or channel.last_update_time < 0.0
-                or (
-                    not math.isinf(channel.planned_time)
-                    and (
-                        not math.isfinite(channel.planned_time)
-                        or channel.planned_time < channel.last_update_time
-                    )
-                )
-                or isinstance(channel.version, bool)
-                or not isinstance(channel.version, int)
-                or channel.version < 0
+            if not (
+                isinstance(key, OccurrenceKey)
+                and isinstance(channel, NextReactionChannel)
+                and key == channel.key
+                and nonnegative_number(channel.hazard)
+                and nonnegative_number(channel.internal_time)
+                and finite_number(channel.threshold)
+                and channel.threshold > 0.0
+                and nonnegative_number(channel.last_update_time)
+                and (math.isinf(channel.planned_time) or channel.planned_time >= channel.last_update_time)
+                and nonnegative_int(channel.version)
             ):
                 raise SchedulerError("Invalid next-reaction channel state")
         if not isinstance(snapshot.audit_draws, list) or not all(

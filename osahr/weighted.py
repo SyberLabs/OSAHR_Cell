@@ -17,7 +17,8 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import dataclass
-from typing import Generic, Iterator, Sequence, TypeVar
+from typing import Generic, TypeVar
+from collections.abc import Iterator, Sequence
 
 K = TypeVar("K")
 
@@ -49,8 +50,8 @@ class _Node(Generic[K]):
     key: K
     weight: float
     priority: int
-    left: "_Node[K] | None" = None
-    right: "_Node[K] | None" = None
+    left: _Node[K] | None = None
+    right: _Node[K] | None = None
     subtree_total: float = 0.0
     subtree_size: int = 1
 
@@ -199,7 +200,7 @@ class WeightedIndex(Generic[K]):
         if total <= 0.0 or self._root is None:
             raise ValueError("Cannot select from zero total weight")
         threshold = min(unit_uniform * total, math.nextafter(total, 0.0))
-        node = self._root
+        node: _Node[K] | None = self._root
         while node is not None:
             left_total = 0.0 if node.left is None else node.left.subtree_total
             if threshold < left_total:

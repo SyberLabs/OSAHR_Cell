@@ -10,6 +10,7 @@ from grokcell.fidelity import FidelityStore
 from grokcell.mcp import McpServer
 from grokcell.surface import GrokCellSurface
 from grokcell.tools import TOOL_SCHEMAS, ToolRegistry
+from support import mcp_request
 
 
 def _server(tmp_path: Path) -> McpServer:
@@ -20,15 +21,8 @@ def _server(tmp_path: Path) -> McpServer:
     return McpServer(ToolRegistry(surface))
 
 
-def _request(method: str, *, msg_id: int = 1, params: dict | None = None) -> dict:
-    message: dict = {"jsonrpc": "2.0", "id": msg_id, "method": method}
-    if params is not None:
-        message["params"] = params
-    return message
-
-
-def test_mcp_lists_exactly_the_existing_tool_names(tmp_path: Path):
-    listed = _server(tmp_path).handle(_request("tools/list", params={}))
+def test_mcp_lists_exactly_the_existing_tool_names(tmp_path: Path) -> None:
+    listed = _server(tmp_path).handle(mcp_request("tools/list", params={}))
     assert listed is not None
     names = [item["name"] for item in listed["result"]["tools"]]
     assert set(names) == set(TOOL_SCHEMAS)
@@ -37,9 +31,9 @@ def test_mcp_lists_exactly_the_existing_tool_names(tmp_path: Path):
     assert "http.post" not in names
 
 
-def test_mcp_initialize_declares_tools_capability(tmp_path: Path):
+def test_mcp_initialize_declares_tools_capability(tmp_path: Path) -> None:
     response = _server(tmp_path).handle(
-        _request(
+        mcp_request(
             "initialize",
             params={
                 "protocolVersion": "2025-03-26",
@@ -55,17 +49,17 @@ def test_mcp_initialize_declares_tools_capability(tmp_path: Path):
     assert "protocolVersion" in result
 
 
-def test_mcp_initialized_notification_has_no_response(tmp_path: Path):
+def test_mcp_initialized_notification_has_no_response(tmp_path: Path) -> None:
     response = _server(tmp_path).handle(
         {"jsonrpc": "2.0", "method": "notifications/initialized"}
     )
     assert response is None
 
 
-def test_mcp_tools_call_wraps_the_existing_registry(tmp_path: Path):
+def test_mcp_tools_call_wraps_the_existing_registry(tmp_path: Path) -> None:
     server = _server(tmp_path)
     posted = server.handle(
-        _request(
+        mcp_request(
             "tools/call",
             params={
                 "name": "bus.post",
@@ -82,13 +76,13 @@ def test_mcp_tools_call_wraps_the_existing_registry(tmp_path: Path):
     ack = json.loads(posted["result"]["content"][0]["text"])
     assert ack["queued"] is True
     drained = server.handle(
-        _request("tools/call", msg_id=2, params={"name": "bus.drain", "arguments": {}})
+        mcp_request("tools/call", msg_id=2, params={"name": "bus.drain", "arguments": {}})
     )
     assert drained is not None
     body = json.loads(drained["result"]["content"][0]["text"])
     assert body["results"][0]["status"] == "admit"
     inspect = server.handle(
-        _request(
+        mcp_request(
             "tools/call",
             msg_id=3,
             params={"name": "surface.inspect", "arguments": {}},
@@ -100,9 +94,9 @@ def test_mcp_tools_call_wraps_the_existing_registry(tmp_path: Path):
     assert snapshot["components"] == []
 
 
-def test_mcp_unknown_tool_is_a_protocol_error(tmp_path: Path):
+def test_mcp_unknown_tool_is_a_protocol_error(tmp_path: Path) -> None:
     response = _server(tmp_path).handle(
-        _request(
+        mcp_request(
             "tools/call",
             params={"name": "runner.score", "arguments": {"name": "core.api"}},
         )
@@ -113,13 +107,13 @@ def test_mcp_unknown_tool_is_a_protocol_error(tmp_path: Path):
     assert "runner.score" in response["error"]["message"]
 
 
-def test_mcp_unknown_method_is_method_not_found(tmp_path: Path):
-    response = _server(tmp_path).handle(_request("tools/invent"))
+def test_mcp_unknown_method_is_method_not_found(tmp_path: Path) -> None:
+    response = _server(tmp_path).handle(mcp_request("tools/invent"))
     assert response is not None
     assert response["error"]["code"] == -32601
 
 
-def test_mcp_stdio_roundtrip_initialize_and_list(tmp_path: Path):
+def test_mcp_stdio_roundtrip_initialize_and_list(tmp_path: Path) -> None:
     grokcell_root = Path(__file__).resolve().parents[1]
     repo_root = grokcell_root.parent
     env = os.environ.copy()
@@ -149,7 +143,7 @@ def test_mcp_stdio_roundtrip_initialize_and_list(tmp_path: Path):
 
     try:
         init = rpc(
-            _request(
+            mcp_request(
                 "initialize",
                 params={
                     "protocolVersion": "2025-03-26",
@@ -163,7 +157,7 @@ def test_mcp_stdio_roundtrip_initialize_and_list(tmp_path: Path):
             json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"
         )
         proc.stdin.flush()
-        listed = rpc(_request("tools/list", msg_id=2, params={}))
+        listed = rpc(mcp_request("tools/list", msg_id=2, params={}))
         names = {item["name"] for item in listed["result"]["tools"]}
         assert names == set(TOOL_SCHEMAS)
     finally:

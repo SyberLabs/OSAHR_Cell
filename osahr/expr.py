@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import ast
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from .errors import ExpressionError
-
 
 _ALLOWED_FUNCTIONS: dict[str, Any] = {
     "abs": abs,
@@ -79,14 +78,14 @@ _ALLOWED_NODES = (
 class Namespace(Mapping[str, Any]):
     """Read-only mapping that supports both item and attribute access."""
 
-    def __init__(self, data: Mapping[str, Any]):
+    def __init__(self, data: Mapping[str, Any]) -> None:
         self._data = data
 
     def __getitem__(self, key: str) -> Any:
         value = self._data[key]
         return Namespace(value) if isinstance(value, Mapping) else value
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return iter(self._data)
 
     def __len__(self) -> int:
@@ -144,11 +143,13 @@ class Expr:
     def names(self) -> frozenset[str]:
         return self._names
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[Expr], tuple[str]]:
         return (Expr, (self.source,))
 
     def evaluate(self, context: Mapping[str, Any]) -> Any:
-        safe_locals = {name: Namespace(value) if isinstance(value, Mapping) else value for name, value in context.items()}
+        safe_locals = {
+            name: Namespace(value) if isinstance(value, Mapping) else value for name, value in context.items()
+        }
         safe_globals = {"__builtins__": {}, **_ALLOWED_FUNCTIONS}
         try:
             return eval(self._code, safe_globals, safe_locals)

@@ -12,13 +12,11 @@ import hashlib
 import json
 import pickle
 from pathlib import Path
-from typing import Iterable
 
-from .canonical import canonical_json, stable_hash
-from .events import EventRecord
+from .canonical import stable_hash
 from .model import Model, RuntimeConfig
 from .pattern import Rule
-from .runtime import Runtime, RuntimeSnapshot
+from .runtime_state import RuntimeSnapshot
 
 _CHECKPOINT_MAGIC_V1 = b"OSAHR-PY-CHECKPOINT\x00\x01"
 _CHECKPOINT_MAGIC = b"OSAHR-PY-CHECKPOINT\x00\x02"
@@ -119,9 +117,3 @@ def load_checkpoint(
     elif getattr(value, "format_version", None) != 2:
         raise ValueError("Checkpoint payload format version does not match its envelope")
     return value
-
-
-def export_audit_log(path: str | Path, records: Iterable[EventRecord]) -> str:
-    text = canonical_json(list(records))
-    Path(path).write_text(text + "\n", encoding="utf-8")
-    return stable_hash(text)

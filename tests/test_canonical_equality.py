@@ -29,7 +29,6 @@ from osahr import (
     TemplateVertex,
     ValueKind,
     VertexType,
-    compose_structural,
 )
 from osahr.canonical import canonical_equal
 from osahr.causal import EventFootprint
@@ -207,25 +206,6 @@ def test_type_only_adaptation_refreshes_hazards_and_causal_paths() -> None:
     assert registry.changed_paths({"flag": False}, {"flag": 0}) == frozenset(
         {"flag"}
     )
-
-
-def test_composition_rejects_python_equal_different_state_types() -> None:
-    schema = Schema([], [])
-    integer = Model(
-        Hypergraph(schema),
-        BoundaryState(),
-        (),
-        parameters={"value": 1},
-    )
-    floating = Model(
-        Hypergraph(schema),
-        BoundaryState(),
-        (),
-        parameters={"value": 1.0},
-    )
-
-    with pytest.raises(ValidationError, match="Conflicting parameter"):
-        compose_structural({"integer": integer, "floating": floating}, [])
 
 
 def test_schema_and_meta_choices_are_type_sensitive() -> None:
