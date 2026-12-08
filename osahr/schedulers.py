@@ -102,14 +102,23 @@ class NextReactionScheduler:
     ) -> None:
         self.channels.clear()
         self._heap.clear()
-        for key in sorted(occurrences, key=lambda item: (item.rule_id, item.match_id)):
-            occurrence = occurrences[key]
+        self._birth(occurrences, set(occurrences), now=now, random=random)
+
+    def _birth(
+        self,
+        occurrences: Mapping[OccurrenceKey, Occurrence],
+        keys: set[OccurrenceKey],
+        *,
+        now: float,
+        random: RandomStreams,
+    ) -> None:
+        for key in sorted(keys, key=lambda item: (item.rule_id, item.match_id)):
             threshold, _ = self._new_threshold(
                 random, f"channel_birth:{key.rule_id}:{key.match_id}"
             )
             channel = NextReactionChannel(
                 key=key,
-                hazard=occurrence.hazard,
+                hazard=occurrences[key].hazard,
                 internal_time=0.0,
                 threshold=threshold,
                 last_update_time=now,
@@ -137,23 +146,7 @@ class NextReactionScheduler:
             self.channels[key].advance_to(now)
             del self.channels[key]
 
-        new_keys = next_keys - current_keys
-        for key in sorted(new_keys, key=lambda item: (item.rule_id, item.match_id)):
-            occurrence = occurrences[key]
-            threshold, _ = self._new_threshold(
-                random, f"channel_birth:{key.rule_id}:{key.match_id}"
-            )
-            channel = NextReactionChannel(
-                key=key,
-                hazard=occurrence.hazard,
-                internal_time=0.0,
-                threshold=threshold,
-                last_update_time=now,
-                planned_time=math.inf,
-            )
-            channel.replan(now)
-            self.channels[key] = channel
-            self._push(channel)
+        self._birth(occurrences, next_keys - current_keys, now=now, random=random)
 
         if force_all or changed is None:
             update_keys = next_keys & current_keys
