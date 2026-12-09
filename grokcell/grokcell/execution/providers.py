@@ -203,8 +203,13 @@ def _metadata(config, result, request_id, elapsed):
         returned_model = None
     if request_id is None:
         request_id = result.get("id")
+    # Like returned_model: an unusable request id is not recorded, but it must
+    # not stop the observed usage below from being parsed and recorded.
     if request_id is not None:
-        text(request_id)
+        try:
+            text(request_id)
+        except ValueError:
+            request_id = None
     usage = result.get("usage")
     if usage is None:
         usage = {}

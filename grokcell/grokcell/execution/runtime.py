@@ -355,5 +355,10 @@ class PreviewRuntime:
                     "canceled": self._canceled, "revoked": self._epoch != self._permission.epoch,
                     "paused": self._paused, "faulted": self._faulted,
                     "accepted": [asdict(x) | {"assurance": x.assurance} for x in self._accepted],
+                    # Read-only run-level view of provider model mismatches, derived
+                    # from the journal; it does not change which effects are allowed.
+                    "model_mismatch_steps": [
+                        name for name, row in sorted(self._journal.items(), key=lambda item: item[1].get("ordinal", 0))
+                        if type(row.get("provider")) is dict and row["provider"].get("model_mismatch") is True],
                     "journal": [{"step": name, **{k: v for k, v in row.items() if k != "result"}}
                                 for name, row in sorted(self._journal.items(), key=lambda item: item[1].get("ordinal", 0))]}

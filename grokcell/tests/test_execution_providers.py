@@ -244,6 +244,81 @@ def test_unexpected_model_within_budget_records_usage_and_flags_mismatch(provide
     assert metadata["limits_breached"] is False
 
 
+INVALID_REQUEST_IDS = ["", "   ", "r" * 513]
+
+
+@pytest.mark.parametrize("source", ["header", "body"])
+@pytest.mark.parametrize("request_id", INVALID_REQUEST_IDS)
+def test_invalid_request_id_still_records_overage(source, request_id):
+    body = response()
+    body["usage"] = {"input_tokens": 10_000, "output_tokens": 0}
+    if source == "body":
+        body["id"] = request_id
+    header = request_id if source == "header" else None
+    reply = JevAdapter(replace(config(), max_charge_microusd=42),
+                       transport=lambda *a: (body, header, 1)).choose(OBSERVATION, OFFERS)
+    assert reply.actual_microusd == 420
+    metadata = reply.metadata.value()
+    assert metadata["request_id"] is None
+    assert metadata["input_tokens"] == 10_000 and metadata["estimated_microusd"] == 420
+    assert metadata["limits_breached"] is True
+
+
+class _OfflineJev(JevAdapter):
+    """The real Jev adapter with an injected transport, run under the offline preview."""
+    mode = "offline"
+
+
+def _preview_run(chooser):
+    from grokcell.execution.examples import FixtureWorker, REPAIR, RepairFixtureVerifier
+    from grokcell.execution.records import Permission
+    from grokcell.execution.runtime import PreviewRuntime
+    return PreviewRuntime(
+        permission=Permission("test", "operator", ("read", "decide", "generate", "yield"), 2_000_000_000),
+        dependencies=JsonSnapshot.capture({"fixture": 1}), chooser=chooser,
+        workers={"generate": FixtureWorker(REPAIR)},
+        verifier=RepairFixtureVerifier(), clock=lambda: 100.0)
+
+
+def test_invalid_request_id_overage_is_recorded_and_breaches_the_run():
+    from grokcell.execution.runtime import ExecutionBlocked
+    body = response()
+    body["usage"] = {"input_tokens": 10_000, "output_tokens": 0}
+    runtime = _preview_run(_OfflineJev(replace(config(), max_charge_microusd=42),
+                                       transport=lambda *a: (body, "r" * 513, 1)))
+    observation = runtime.read("read", JsonSnapshot.capture({"failure": "wrong sum"}))
+    with pytest.raises(ExecutionBlocked, match="accounting bound breached"):
+        runtime.decide("decision", observation, OFFERS)
+    audit = runtime.audit()
+    row = next(row for row in audit["journal"] if row["step"] == "decision")
+    assert row["actual"] == 420
+    assert row["provider"]["request_id"] is None
+    assert audit["liability_microusd"] == 420
+    assert audit["bound_breached"] is True
+
+
+def test_within_budget_model_mismatch_is_flagged_on_the_run():
+    body = response()
+    body["model"] = "unexpected-model"
+    runtime = _preview_run(_OfflineJev(config(), transport=lambda *a: (body, "mismatch-run", 1)))
+    observation = runtime.read("read", JsonSnapshot.capture({"failure": "wrong sum"}))
+    with pytest.raises(ObservedReplyError, match="model identity"):
+        runtime.decide("decision", observation, OFFERS)
+    audit = runtime.audit()
+    assert audit["model_mismatch_steps"] == ["decision"]
+    assert audit["bound_breached"] is False
+    assert audit["liability_microusd"] == 5
+
+
+def test_clean_run_has_no_model_mismatch_steps():
+    runtime = _preview_run(_OfflineJev(config(), transport=lambda *a: (response(), "clean-run", 1)))
+    observation = runtime.read("read", JsonSnapshot.capture({"failure": "wrong sum"}))
+    assert runtime.decide("decision", observation, OFFERS).choice.id == "repair"
+    audit = runtime.audit()
+    assert audit["model_mismatch_steps"] == []
+    assert audit["bound_breached"] is False
+
+
 def test_hf_reasoning_and_cache_detail_counts_are_recorded_without_double_counting():
     body = {"model": "openai/gpt-oss-20b", "choices": [{"message": {"content": "{}"}}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 50,
