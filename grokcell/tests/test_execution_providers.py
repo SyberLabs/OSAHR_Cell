@@ -202,6 +202,48 @@ def test_hf_unexpected_returned_model_is_refused():
             JsonSnapshot.capture({}))
 
 
+def test_unexpected_model_with_overage_records_usage_and_flags_both():
+    body = response()
+    body["model"] = "unexpected-model"
+    body["usage"] = {"input_tokens": 10_000, "output_tokens": 0}
+    with pytest.raises(ObservedReplyError, match="model identity") as error:
+        JevAdapter(replace(config(), max_charge_microusd=42),
+                   transport=lambda *a: (body, "mismatch-over", 1)).choose(OBSERVATION, OFFERS)
+    assert error.value.actual_microusd == 420
+    metadata = error.value.metadata.value()
+    assert metadata["input_tokens"] == 10_000 and metadata["estimated_microusd"] == 420
+    assert metadata["request_id"] == "mismatch-over"
+    assert metadata["requested_model"] == "jev-1.13.0"
+    assert metadata["returned_model"] == "unexpected-model"
+    assert metadata["model_mismatch"] is True
+    assert metadata["limits_breached"] is True
+    assert "answers" not in metadata and "probabilities" not in metadata
+
+
+@pytest.mark.parametrize("provider", ["jev", "hf"])
+def test_unexpected_model_within_budget_records_usage_and_flags_mismatch(provider):
+    if provider == "jev":
+        body = response()
+        body["model"] = "unexpected-model"
+        call = lambda transport: JevAdapter(config(), transport=transport).choose(OBSERVATION, OFFERS)
+        expected = 5
+    else:
+        body = {"model": "unexpected-model", "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+                "choices": [{"message": {"content": "{}"}}]}
+        call = lambda transport: HuggingFaceWorker(config("hf"), transport=transport).propose(
+            JsonSnapshot.capture({}))
+        expected = 14
+    with pytest.raises(ObservedReplyError, match="model identity") as error:
+        call(lambda *a: (body, "mismatch-within", 1))
+    assert error.value.actual_microusd == expected
+    metadata = error.value.metadata.value()
+    assert metadata["estimated_microusd"] == expected
+    assert metadata["request_id"] == "mismatch-within"
+    assert metadata["returned_model"] == "unexpected-model"
+    assert metadata["model_mismatch"] is True
+    assert metadata["limits_breached"] is False
+
+
 def test_hf_reasoning_and_cache_detail_counts_are_recorded_without_double_counting():
     body = {"model": "openai/gpt-oss-20b", "choices": [{"message": {"content": "{}"}}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 50,
@@ -383,6 +425,42 @@ def test_usage_above_reservation_is_recorded_and_breaches_run_bound(tmp_path):
         with pytest.raises(ExecutionBlocked, match="accounting bound breached"):
             runtime.decide("decision", observation, OFFERS)
     assert sends == ["jev"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="durable execution requires POSIX local storage")
+def test_unexpected_model_overage_is_recorded_and_flagged_on_the_run(tmp_path):
+    from grokcell.execution.checking import DependencyVerifier
+    from grokcell.execution.durable import DurableRuntime
+    from grokcell.execution.records import Limits, Permission
+    from grokcell.execution.workflows import DEPENDENCY_OBSERVATION, workflow_identity
+    from grokcell.execution.runtime import ExecutionBlocked
+
+    body = response()
+    body["model"] = "unexpected-model"
+    body["usage"] = {"input_tokens": 10_000, "output_tokens": 0}
+    options = dict(
+        state_dir=tmp_path, run_id="provider-mismatch-over-reservation",
+        workflow_id=workflow_identity("dependency"),
+        permission=Permission("test", "operator", ("read", "decide", "generate", "yield"), 2_000_000_000),
+        dependencies=DEPENDENCY_OBSERVATION, limits=Limits(max_seconds=60),
+        chooser=JevAdapter(replace(config(), max_charge_microusd=42),
+                           transport=lambda *a: (body, "mismatch-over", 1)),
+        workers={}, verifier=DependencyVerifier(DEPENDENCY_OBSERVATION), allow_live=True)
+    with DurableRuntime(**options) as runtime:
+        observation = runtime.read("read", DEPENDENCY_OBSERVATION)
+        with pytest.raises(ObservedReplyError, match="model identity"):
+            runtime.decide("decision", observation, OFFERS)
+    with DurableRuntime(**options) as runtime:
+        audit = runtime.audit()
+        assert audit["liability_microusd"] == 420
+        assert audit["bound_breached"] is True
+        row = next(row for row in audit["journal"] if row["step"] == "decision")
+        assert row["actual"] == 420
+        assert row["provider"]["model_mismatch"] is True
+        assert row["provider"]["returned_model"] == "unexpected-model"
+        assert row["provider"]["limits_breached"] is True
+        with pytest.raises(ExecutionBlocked, match="accounting bound breached"):
+            runtime.decide("decision", observation, OFFERS)
 
 
 def test_live_template_is_validated_non_authorizing_operator_configuration():

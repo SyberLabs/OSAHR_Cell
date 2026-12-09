@@ -2,7 +2,7 @@
 
 **Internal recorded-demo scope only.** S08 supports limited presentation of the existing historical fixture recording. This does not clear live, isolation, deployment, comparative, or adoption gates.
 
-Use the prepared synthetic report from `recorded-demo/index.html`. It is an offline historical recording, not a new run of PR #29 head `d1b8607230e30ced986c9ce171be0dcbf094b6f7`. Actions run [36271181196](https://github.com/SyberLabs/OSAHR_Cell/actions/runs/36271181196) has two green offline jobs; its isolated job failed closed because `GROKCELL_APPROVED_ISOLATION_TEST_IMAGE` was unset, so the overall workflow failed. Session 8's independent audit is for earlier production commit `8c2a0dfb1edf4fc20b2b7a5880acf3f8000ec54f`, not `d1`. Keep those evidence boundaries visible.
+Use the prepared synthetic report from `recorded-demo/index.html`. It is an offline historical recording, not a new run of commit `d1b8607230e30ced986c9ce171be0dcbf094b6f7`. That commit is an earlier PR #29 head, not the PR's final head, and the evidence cited here was produced at it and not re-produced later. Actions run [36271181196](https://github.com/SyberLabs/OSAHR_Cell/actions/runs/36271181196), at that commit, has two green offline jobs; its isolated job failed closed because `GROKCELL_APPROVED_ISOLATION_TEST_IMAGE` was unset, so the overall workflow failed. Session 8's independent audit is for earlier production commit `8c2a0dfb1edf4fc20b2b7a5880acf3f8000ec54f`, not `d1`. Keep those evidence boundaries visible.
 
 ## Three-minute script
 
@@ -16,7 +16,7 @@ Use the prepared synthetic report from `recorded-demo/index.html`. It is an offl
 
 **2:20–2:45 — Replay.** Show the fresh-process replay result. “The installed-wheel checks in Actions run 36271181196 passed both fixture workflows, fresh-process replay, and the local rollback check. The offline Python 3.11 and 3.13 jobs each passed 191 tests and skipped two actual-Docker tests. This is fixture evidence, not live inference or physical Docker validation.”
 
-**2:45–3:00 — Close honestly.** “The exact-head Actions run has green offline matrix jobs, but the overall run failed because the isolated job could not start without its approved-image setting. No actual Docker, live provider call, deployment, comparative advantage, or external maintainer reuse is evidenced. S08 audited production code at an earlier SHA and recommends only a limited internal recorded demo.”
+**2:45–3:00 — Close honestly.** “The Actions run at an earlier commit of this pull request, not its final head, has green offline matrix jobs, but the overall run failed because the isolated job could not start without its approved-image setting. No actual Docker, live provider call, deployment, comparative advantage, or external maintainer reuse is evidenced. S08 audited production code at an earlier SHA and recommends only a limited internal recorded demo.”
 
 ## Approved scope of statements
 
@@ -35,7 +35,7 @@ Do not claim production-ready, fully autonomous deployment, universally safe Pyt
 
 **Does a model approve its own output?** No. Jev chooses among actions supplied by trusted workflow code. The runtime and operator-defined checks control admission; a model's confidence is not permission.
 
-**Does the demo use real Jev or HF?** No. The recording is offline fixture evidence. The exact-head Actions run also made no live provider calls. Adapter source and tests do not prove account access, output quality, live cost, or current provider availability.
+**Does the demo use real Jev or HF?** No. The recording is offline fixture evidence. The Actions run at commit `d1b8607230e30ced986c9ce171be0dcbf094b6f7` (not the PR's final head) also made no live provider calls. Adapter source and tests do not prove account access, output quality, live cost, or current provider availability.
 
 **Can it run arbitrary Python safely?** No such claim is supported. Offline mode compares known bytes. The constrained isolated check depends on Docker, the host verifier, and a narrow contract; actual Docker evidence is missing.
 

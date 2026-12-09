@@ -1,6 +1,6 @@
 # GrokCell operator guide
 
-**Evidence snapshot:** exact Actions run 36271181196 at PR #29 head `d1b8607230e30ced986c9ce171be0dcbf094b6f7`. S08 separately audited production commit `8c2a0dfb1edf4fc20b2b7a5880acf3f8000ec54f` and supported only limited use of the existing recorded demo.
+**Evidence snapshot:** exact Actions run 36271181196, produced at commit `d1b8607230e30ced986c9ce171be0dcbf094b6f7`, an earlier PR #29 head. That commit is not the PR's final head, and this evidence was not re-produced at later commits. S08 separately audited production commit `8c2a0dfb1edf4fc20b2b7a5880acf3f8000ec54f` and supported only limited use of the existing recorded demo.
 
 This guide covers the local CLI and static report. Actions run 36271181196 ran at `d1b8607230e30ced986c9ce171be0dcbf094b6f7`. S08's independent audit is for `8c2a0dfb1edf4fc20b2b7a5880acf3f8000ec54f` and tree `a203a254b21bc381b2b646be0321386285ee91cf`. The `8c2..d1` diff touches only `.github/workflows/execution-scaffold.yml` and `grokcell/tests/test_execution_providers.py`, not production source. The audit and later CI are separate evidence; neither is a full-completion verdict.
 
@@ -23,7 +23,7 @@ python -m grokcell.execution --help
 python -m grokcell.execution preflight
 ```
 
-On the earlier Session 07 base, main help and preflight were executed with workspace Python 3.12.14. Separately, the exact-head Actions run completed the Python 3.11 and 3.13 offline jobs successfully: 191 passed and 2 actual-Docker skips in each matrix job. The installed-wheel fixture workflows, fresh-process replay, and local rollback checks passed. Preflight is presence-only and does not authenticate accounts, validate Docker, or authorize spend. See [Actions run 36271181196](https://github.com/SyberLabs/OSAHR_Cell/actions/runs/36271181196).
+On the earlier Session 07 base, main help and preflight were executed with workspace Python 3.12.14. Separately, the Actions run at commit `d1b8607230e30ced986c9ce171be0dcbf094b6f7` (not the PR's final head) completed the Python 3.11 and 3.13 offline jobs successfully: 191 passed and 2 actual-Docker skips in each matrix job. The installed-wheel fixture workflows, fresh-process replay, and local rollback checks passed. Preflight is presence-only and does not authenticate accounts, validate Docker, or authorize spend. See [Actions run 36271181196](https://github.com/SyberLabs/OSAHR_Cell/actions/runs/36271181196).
 
 ## Run offline first
 
@@ -82,7 +82,7 @@ A future interactive service would need an authenticated API, fixed reviewed mod
 
 ## Evidence status and operator links
 
-At exact PR #29 head `d1b8607230e30ced986c9ce171be0dcbf094b6f7`, GitHub Actions run 36271181196 passed the Python 3.11 and Python 3.13 offline jobs, each with 191 passed and two actual-Docker skips. Installed-wheel fixture workflows, fresh-process replay, and local rollback checks passed. The isolated job failed closed because `GROKCELL_APPROVED_ISOLATION_TEST_IMAGE` was unset, so the overall Actions run failed and no Docker execution occurred. No live Jev/HF calls, Cloudflare deployment, comparative advantage, or external maintainer reuse is evidenced.
+At commit `d1b8607230e30ced986c9ce171be0dcbf094b6f7` (an earlier PR #29 head, not the PR's final head), GitHub Actions run 36271181196 passed the Python 3.11 and Python 3.13 offline jobs, each with 191 passed and two actual-Docker skips. Installed-wheel fixture workflows, fresh-process replay, and local rollback checks passed. The isolated job failed closed because `GROKCELL_APPROVED_ISOLATION_TEST_IMAGE` was unset, so the overall Actions run failed and no Docker execution occurred. No live Jev/HF calls, Cloudflare deployment, comparative advantage, or external maintainer reuse is evidenced.
 
 S08 independently audited exact production commit `8c2a0dfb1edf4fc20b2b7a5880acf3f8000ec54f` and supports a limited internal recorded-demo recommendation. Its reproduced findings were closed within portable scope; physical POSIX durability, actual isolation, live provider/billing, deployment, comparative advantage, and external reuse remain held. The later `8c2..d1` diff is CI workflow and provider tests only. The d1 Actions run is test/CI evidence, not an independent audit of d1 or full engineering completion.
 

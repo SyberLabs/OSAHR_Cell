@@ -195,8 +195,12 @@ def post(config: ProviderConfig, payload: dict) -> tuple[dict, str | None, int]:
 
 
 def _metadata(config, result, request_id, elapsed):
-    if result.get("model") not in config.expected_models:
-        raise ValueError("provider returned unexpected model identity")
+    # An unexpected model identity is refused, but only after usage is parsed,
+    # so the observed charge and any overage are still recorded on the run.
+    returned_model = result.get("model")
+    model_mismatch = returned_model not in config.expected_models
+    if type(returned_model) is not str or len(returned_model) > 512:
+        returned_model = None
     if request_id is None:
         request_id = result.get("id")
     if request_id is not None:
@@ -218,7 +222,8 @@ def _metadata(config, result, request_id, elapsed):
     if type(revision) is not str or len(revision) > 512:
         revision = None
     metadata = {"provider": config.provider, "requested_model": config.model,
-                "returned_model": result["model"], "request_id": request_id,
+                "returned_model": returned_model, "model_mismatch": model_mismatch,
+                "request_id": request_id,
                 "serving_revision": revision,
                 "input_tokens": inputs, "output_tokens": outputs, "elapsed_ms": elapsed,
                 "cost_basis": "operator_configured_upper_bound_tariff_not_invoice",
@@ -265,11 +270,15 @@ def _metadata(config, result, request_id, elapsed):
             metadata["validation_error"] = (error_text if error_text in known_errors
                                              else "invalid optional provider token details")
             raise _observed_error("Hugging Face", cost, metadata, detail="usage details") from None
+    if model_mismatch:
+        metadata["validation_error"] = "provider returned unexpected model identity"
+        name = "Jev" if config.provider == "jev" else "Hugging Face"
+        raise _observed_error(name, cost, metadata, detail="model identity")
     return cost, metadata
 
 
 _OBSERVED_METADATA_FIELDS = (
-    "provider", "requested_model", "returned_model", "request_id", "serving_revision",
+    "provider", "requested_model", "returned_model", "model_mismatch", "request_id", "serving_revision",
     "input_tokens", "output_tokens", "elapsed_ms", "cost_basis",
     "input_microusd_per_million", "output_microusd_per_million", "pricing_method",
     "cached_input_tokens", "reasoning_output_tokens", "billing_scope", "billing_scope_note",

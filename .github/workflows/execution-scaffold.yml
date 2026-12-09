@@ -35,9 +35,9 @@ jobs:
           python -m pip install --no-build-isolation -e ./liquid-osahr-experiment-05 -e ./liquid-osahr-experiment-06
       - name: Root and workbench regressions
         run: python -m pytest tests workbench/tests -q
-      - name: Execution, recovery, provider-conformance and repair regressions
+      - name: Full GrokCell suite (existing, execution, provider-conformance and repair regressions)
         working-directory: grokcell
-        run: python -m pytest tests/test_execution_*.py tests/test_repair_offline.py -ra
+        run: python -m pytest tests -ra
       - name: Wheel, fresh-process demo and local rollback outside checkout
         run: |
           python -m pip wheel ./grokcell --no-deps --no-build-isolation -w "$RUNNER_TEMP/wheels"
