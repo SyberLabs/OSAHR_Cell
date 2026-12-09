@@ -317,6 +317,27 @@ class PostgresHostedStore:
             )
             return _row_attempt(inserted, dispatch_allowed=True)
 
+    def find_open_attempt(self, *, owner_id: str, cell_id: str) -> Attempt | None:
+        """Return the cell's single unresolved attempt for its owner, if any.
+
+        A controller that takes over a cell uses this to find the attempt that
+        blocks new work, then resolves it with ``reconcile_unknown`` under its
+        own fence. Reading never authorizes dispatch.
+        """
+        if not owner_id or not cell_id:
+            raise ValueError("owner and cell are required")
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT * FROM grokcell_attempts
+                   WHERE owner_id=%s AND cell_id=%s
+                     AND status IN ('dispatch_intent','outcome_unknown')""",
+                (owner_id, cell_id),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            return _row_attempt(row, dispatch_allowed=False)
+
     def find_committed_receipt(
         self, *, attempt_id: uuid.UUID, owner_id: str, request_sha256: str
     ) -> AdmissionReceipt | None:

@@ -358,3 +358,78 @@ def test_foreign_owner_cannot_claim_expired_lease_or_mutate_pending_attempt(host
         assert connection.execute("SELECT fence,lease_owner FROM grokcell_cell_heads WHERE cell_id=%s", (cell,)).fetchone() == (fence, "controller-a")
         assert connection.execute("SELECT status FROM grokcell_attempts WHERE attempt_id=%s", (attempt.attempt_id,)).fetchone() == ("dispatch_intent",)
     assert store.claim_cell(owner_id=owner, cell_id=cell, controller_id="controller-b") == fence + 1
+
+
+def _expire_lease(store, cell):
+    import psycopg
+
+    with psycopg.connect(store._dsn) as connection:
+        connection.execute(
+            "UPDATE grokcell_cell_heads SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE cell_id=%s",
+            (cell,),
+        )
+
+
+def test_takeover_finds_and_reconciles_blocked_attempt_while_old_fence_is_refused(hosted):
+    import psycopg
+    from grokcell.hosted_types import AttemptBlocked
+
+    store, _, _, _, owner, cell = hosted
+    old_fence = store.claim_cell(owner_id=owner, cell_id=cell, controller_id="controller-a")
+    blocked = _begin(store, owner, cell, controller="controller-a", fence=old_fence)
+    _expire_lease(store, cell)
+    new_fence = store.claim_cell(owner_id=owner, cell_id=cell, controller_id="controller-b")
+    assert new_fence == old_fence + 1
+    with pytest.raises(AttemptBlocked):
+        _begin(store, owner, cell, controller="controller-b", fence=new_fence, key="new-key")
+
+    # The new holder has no idempotency key, yet can find the blocking attempt.
+    found = store.find_open_attempt(owner_id=owner, cell_id=cell)
+    assert found is not None
+    assert found.attempt_id == blocked.attempt_id
+    assert found.status == "outcome_unknown"
+    assert found.fence == old_fence
+    assert not found.dispatch_allowed
+
+    # The old holder cannot resolve it.
+    with pytest.raises(StaleFence):
+        store.reconcile_unknown(
+            attempt_id=found.attempt_id, controller_id="controller-a", fence=old_fence,
+            resolution="no_admission", evidence_sha256="a" * 64, actual_units=0,
+        )
+    with psycopg.connect(store._dsn) as connection:
+        assert connection.execute("SELECT status FROM grokcell_attempts WHERE attempt_id=%s", (blocked.attempt_id,)).fetchone() == ("outcome_unknown",)
+
+    store.reconcile_unknown(
+        attempt_id=found.attempt_id, controller_id="controller-b", fence=new_fence,
+        resolution="no_admission", evidence_sha256="b" * 64, actual_units=1,
+    )
+    with psycopg.connect(store._dsn) as connection:
+        assert connection.execute(
+            "SELECT status,result_sha256,actual_units FROM grokcell_attempts WHERE attempt_id=%s",
+            (blocked.attempt_id,),
+        ).fetchone() == ("reconciled_unknown", "b" * 64, 1)
+        assert connection.execute(
+            "SELECT available_units,reserved_units,spent_units FROM grokcell_owner_budgets WHERE owner_id=%s",
+            (owner,),
+        ).fetchone() == (99, 0, 1)
+    assert store.find_open_attempt(owner_id=owner, cell_id=cell) is None
+
+    # Writes from the old fence are still refused after resolution.
+    with pytest.raises(StaleFence):
+        _begin(store, owner, cell, controller="controller-a", fence=old_fence, key="stale-write")
+    with pytest.raises(StaleFence):
+        store.renew_lease(cell_id=cell, controller_id="controller-a", fence=old_fence)
+    fresh = _begin(store, owner, cell, controller="controller-b", fence=new_fence, key="after-reconcile")
+    assert fresh.dispatch_allowed
+
+
+def test_find_open_attempt_is_owner_scoped_and_empty_without_open_attempt(hosted):
+    store, _, _, _, owner, cell = hosted
+    assert store.find_open_attempt(owner_id=owner, cell_id=cell) is None
+    fence = store.claim_cell(owner_id=owner, cell_id=cell, controller_id="controller-a")
+    attempt = _begin(store, owner, cell, controller="controller-a", fence=fence)
+    assert store.find_open_attempt(owner_id="another-owner", cell_id=cell) is None
+    found = store.find_open_attempt(owner_id=owner, cell_id=cell)
+    assert found is not None and found.attempt_id == attempt.attempt_id
+    assert found.status == "dispatch_intent" and not found.dispatch_allowed
