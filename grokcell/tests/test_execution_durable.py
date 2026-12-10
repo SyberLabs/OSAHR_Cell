@@ -561,7 +561,8 @@ def test_crash_after_dispatch_under_a_reserved_effect_keeps_intent_and_reservati
         assert row["status"] == "outcome_unknown"
         assert row["reserved"] == 50
         assert audit["liability_microusd"] == 50
-        assert audit["calls"] == 1
+        # The zero-reservation decision and the dispatch each count as a call.
+        assert audit["calls"] == 2
         observation = runtime.read("input", observed)
         decision = runtime.decide("route", observation, offers)
         with pytest.raises(OutcomeUnknown):
