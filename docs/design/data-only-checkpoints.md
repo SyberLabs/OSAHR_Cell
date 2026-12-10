@@ -19,7 +19,7 @@ Goals:
 - Decoding a checkpoint or an event segment never executes code chosen by the writer, never imports a module named in the data, and never constructs a type outside a closed list.
 - The encoding is exact: every value that affects a hash, a replay or a future random draw comes back bit-for-bit, including the difference between `int` and `float` and between `list` and `tuple`, both of which the canonical hash distinguishes (`osahr/canonical.py:63-70,103-110`).
 - The encoding is canonical: one snapshot has exactly one uncompressed byte encoding, so a decoder can reject anything that is not in canonical form (section 1.1 says why the definition is on the uncompressed bytes).
-- Decoding never evaluates an expression. Every expression that a checkpoint can carry is either taken from the model instead of the stored bytes, checked against the model before it can be evaluated, or protected by the authenticator (sections 1.5 and 3).
+- Decoding never evaluates expression text read from storage. The one kind of expression it does evaluate is the model's own schema invariants, applied to decoded vertex and edge attributes when the graph is built. Restore already does exactly that today (`osahr/snapshot_restore.py:133,281`). Every expression that a checkpoint can carry is handled in one of three ways: it is taken from the model instead of the stored bytes, it is checked against the model before anything can evaluate it, or it is protected by the authenticator (sections 1.5 and 3).
 - The hosted path verifies a key-based authenticator before it parses any stored byte.
 - No new runtime dependency for the kernel (`pyproject.toml:5-18` lists none today).
 
@@ -162,7 +162,9 @@ Rebuilding expressions from stored source raises a second question: can a stored
    The pending event's rule must also equal, by hash, the rule of the same id in `snapshot.rules`.
 3. **Queued adaptations.** `ScheduledAdaptation.assignments` may hold Expr values (`osahr/runtime_state.py:27`, `osahr/pattern.py:153`). These are supplied by the caller through `Runtime.schedule_adaptation` (`osahr/runtime.py:254-260`) and are not derived from the model, so no provenance check is possible. They are evaluated only when the adaptation fires (`osahr/commit.py:305-311`), never during decode or restore. On the hosted path, they are covered by the authenticator. On the keyless path, they are trusted to the same degree as the file's writer (open question 1).
 
-Whatever the path, `decode` never evaluates an expression. A test enforces this (section 5.2).
+Whatever the path, `decode` never evaluates expression text read from storage. It does evaluate the model's own schema invariants, because building the Hypergraph through its constructor with the model's schema (section 1.3) validates every decoded vertex and edge against them (`osahr/graph.py:106-123,175,247`, `osahr/schema.py:217-238`). That is trusted text applied to untrusted values, which is what restore already does with `snapshot.graph.validate()` and `snapshot.graph.clone()` (`osahr/snapshot_restore.py:133,281`).
+
+The alternative was to build the graph during decode without evaluating invariants and leave that to restore. That would need a second way to construct a `Hypergraph` that skips validation, a path that has to be kept in step with the constructor and could be misused to produce an unvalidated graph. Keeping the one validating constructor is simpler, and it refuses attribute values that break the model's invariants earlier. A test enforces the claim as it is stated here (section 5.2).
 
 ### 1.6 Envelope
 
@@ -285,7 +287,11 @@ An event segment is a list of `EventRecord` (`osahr/events.py:21-40`). Every typ
 
 ### 4.2 Envelope and checks
 
-The envelope is the same as section 1.6, with magic `b"OSAHR-DATA-EVENTS\x00\x01"`, `"schema": "osahr/event-segment"`, `"encoding": 1`, and a body of `{"records": [...]}`. The hosted layer authenticates segments through the signed manifest as in section 3.4; the manifest already binds a segment to its first and last event index and its pre-state and post-state hashes (`grokcell/grokcell/hosted_replay.py:89-102` (#34)).
+The envelope is the same as section 1.6, with magic `b"OSAHR-DATA-EVENTS\x00\x01"`, `"schema": "osahr/event-segment"`, `"encoding": 1`, and a body of `{"records": [...]}`.
+
+The decoder is `decode_event_segment(data, *, model)`, and the model is required, as it is for `decode_snapshot`. Before it returns, it runs the rule provenance check of section 1.5 on every `cause["rule_after"]` Rule it decoded. The check is the same as for snapshot rules: each such rule must be a model rule, or a template instance of the model, with `enabled` possibly flipped, and is compared by hash. A segment whose `rule_after` fails is refused as a whole. ENABLE and DISABLE records carry a `replace` of an existing rule (`osahr/commit.py:374-379`), which may itself be a template instance; the check covers both cases. REMOVE records carry `null`.
+
+Decoding a segment builds no Hypergraph. Vertex and Hyperedge records inside a `GraphDelta` are constructed as plain records, so no schema invariant runs at decode time. They are validated against the model's schema later, when `Runtime.replay_deltas` applies the delta to the runtime's graph (`osahr/runtime.py:934-935`, `osahr/graph.py:465-493`). As for snapshots, no expression text read from storage is evaluated during decode, and the canary of section 5.2 applies to segment decoding too. The hosted layer authenticates segments through the signed manifest as in section 3.4; the manifest already binds a segment to its first and last event index and its pre-state and post-state hashes (`grokcell/grokcell/hosted_replay.py:89-102` (#34)).
 
 What replay proves, and what only the authenticator proves: `Runtime.replay_deltas` checks each record's pre-state and post-state hashes (`osahr/runtime.py:929-933,964-968`), so a forged graph delta, parameter, memory or time value is refused. It does not check `random_draws`, `warnings` or most of `cause`. It appends a record's `outputs` to the runtime's output events (`osahr/runtime.py:963`) without any hash covering them, and it takes `post_graph_epoch` from `cause` (`osahr/runtime.py:960-962`). A forged segment can therefore inject outputs or alter the graph epoch and still replay cleanly. This is threat T2 for events, and it is closed only by the authenticator.
 
@@ -296,17 +302,17 @@ The existing audit export, `canonical_json(list(records))` (`osahr/persistence.p
 ### 5.1 Round-trip equality on real snapshots
 
 - **Where the snapshots come from.** Collect them from the existing suites rather than from hand-built fixtures: a test helper wraps `Runtime.snapshot()` during a run of `tests/test_kernel.py`, `tests/test_stochastic.py`, `tests/test_advanced.py` and `tests/test_integrity_regressions.py`, and keeps every snapshot produced. The set must include all three schedulers; a snapshot with a pending internal event (after `peek_next_event_time()`, as in `tests/test_kernel.py:237-247`); an initialized next-reaction state with channels at infinite `planned_time`; a thinning audit with draws and a cursor; rules instantiated, disabled and removed by meta-rule events; non-empty external, adaptation and meta queues; output events; integer and float values in the same parameter maps; tuples and lists; sets; and `-0.0`. Each case is checked to occur at least once, so the corpus cannot quietly shrink.
-- **For each snapshot `s`, assert:**
-  1. `canonical_json(decode(encode(s))) == canonical_json(s)`.
+- **For each snapshot `s` produced from model `m`, assert** (`decode` stands for `decode_snapshot` throughout):
+  1. `canonical_json(decode(encode(s), model=m)) == canonical_json(s)`.
   2. The recomputed `integrity_hash` is equal, and so are `graph.epoch` and the id allocator counter.
   3. `encode(decode(encode(s), model=m)) == encode(s)` byte for byte on the uncompressed bytes (determinism, section 1.1). Separately, two `gzip.compress` calls with the fixed settings give identical output within one test run.
   4. Continuation equivalence: `Runtime.from_snapshot` on `s` and on the decoded copy, run both for a fixed number of steps, and compare `state_hash` after every step and the audit export of the two event logs. This also catches any hidden dependence on dict order.
-- **Event segments.** For the event logs of the same runs: the audit export of `decode(encode(records))` equals the audit export of `records`; `Runtime.replay_deltas` over the decoded records reaches the same `state_hash`; and meta-rule records come back with `cause["rule_after"]` as a `Rule` whose hash is unchanged.
+- **Event segments.** For the event logs of the same runs: the audit export of `decode_event_segment(encode_event_segment(records), model=m)` equals the audit export of `records`; `Runtime.replay_deltas` over the decoded records reaches the same `state_hash`; and meta-rule records come back with `cause["rule_after"]` as a `Rule` whose hash is unchanged.
 - **Migration.** The converted V1 fixture decodes to the same values that the pickle path gives today, which `tests/test_integrity_regressions.py:470-500` asserts field by field.
 
 ### 5.2 Refusals
 
-Each case is refused with the decoder's single error type, and canaries prove that nothing ran. `pickle.loads`, `pickle.Unpickler` and `builtins.__import__` are monkeypatched to raise or record for the whole test. `Expr.evaluate` is monkeypatched to raise for the duration of every `decode` call, in these tests and in the round-trip tests of section 5.1, so "decode never evaluates an expression" is checked on every input.
+Each case is refused with the decoder's single error type, and canaries prove that nothing ran. `pickle.loads`, `pickle.Unpickler` and `builtins.__import__` are monkeypatched to raise or record for the whole test. The decoder builds every `Expr` from stored text through one internal factory. Under test, that factory records the identity of each instance it creates, and `Expr.evaluate` is monkeypatched to raise if called on a recorded instance during a `decode` call. This runs in these tests and in the round-trip tests of section 5.1, so "decode never evaluates expression text read from storage" is checked on every input. The model's own Expr objects are never recorded, so evaluating the model's schema invariants (section 1.5) does not trip the canary. One snapshot in the corpus has such an invariant, `Expr("0.0 <= value <= 1.0")` (`tests/test_kernel.py:401`), and it must decode cleanly.
 
 - One flipped byte inside the gzip stream; one changed JSON value with the gzip rebuilt.
 - An unknown tag where V is expected, for example `["dataclass", "os.system", []]` or `["enum", ...]`.
@@ -341,7 +347,7 @@ Hosted layer:
 ### 5.3 Fuzzing
 
 - **Structure-aware mutation.** Start from the encoded corpus of section 5.1. Apply random tree mutations: drop or add keys, swap tags, change JSON types, substitute extreme integers, very long strings, deep nesting and duplicate keys. Feed each mutant to the decoder followed by `restore_runtime`. The only acceptable outcomes are a snapshot that passes `restore_runtime`, or the decoder's error type, or `ReplayError`. Any other exception, a time-limit overrun or a canary hit is a failure.
-- **Canonical uniqueness.** For every mutant the decoder accepts, `encode(decode(t)) == t`.
+- **Canonical uniqueness.** For every mutant the decoder accepts, `encode(decode(t, model=m)) == t`, where `m` is the model of the corpus entry the mutant came from.
 - **Generated V values.** Random values drawn from the V grammar round-trip exactly.
 - **Where it runs.** CI uses the standard library's `random` with fixed seeds and a bounded iteration count, so no dependency is added. Longer runs with a coverage-guided fuzzer, run locally and kept out of the package dependencies, are optional.
 
