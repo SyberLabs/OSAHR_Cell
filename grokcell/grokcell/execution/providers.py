@@ -19,7 +19,7 @@ from typing import Callable
 from urllib import error, request
 from urllib.parse import urlsplit
 
-from .ports import ObservedReplyError, Reply
+from .ports import ObservedReplyError, Reply, dispatch_seconds_left
 from .records import ActionOffer, JsonSnapshot, Observation, canonical, digest, integer, text
 
 ENDPOINTS = {"jev": "https://api.typesafe.ai/v1/systemone",
@@ -153,6 +153,20 @@ def _post_http(config: ProviderConfig, payload: dict) -> tuple[dict, str | None,
     return result, request_id, int((time.monotonic() - started) * 1000)
 
 
+def transport_timeout(config: ProviderConfig) -> float:
+    """The local wait for one send: the configured timeout, capped at the run time left.
+
+    Inside a runtime dispatch the run deadline bounds the wait. At or after the
+    deadline nothing is sent.
+    """
+    left = dispatch_seconds_left()
+    if left is None:
+        return config.timeout_seconds
+    if left <= 0:
+        raise TimeoutError("run deadline reached before provider dispatch")
+    return min(config.timeout_seconds, left)
+
+
 def post(config: ProviderConfig, payload: dict) -> tuple[dict, str | None, int]:
     """Trusted transport child gives the parent an enforceable wall-time boundary.
 
@@ -165,6 +179,7 @@ def post(config: ProviderConfig, payload: dict) -> tuple[dict, str | None, int]:
         raise RuntimeError("provider credential unavailable")
     if len(canonical(payload)) > config.max_input_bytes:
         raise ValueError("provider input byte ceiling")
+    timeout = transport_timeout(config)
     encoded = json.dumps({"configuration": asdict(config), "payload": payload}, allow_nan=False).encode()
     env = {name: os.environ[name] for name in ("PATH", "PYTHONPATH", "SYSTEMROOT", "WINDIR") if name in os.environ}
     env[key] = token
@@ -174,7 +189,7 @@ def post(config: ProviderConfig, payload: dict) -> tuple[dict, str | None, int]:
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                env=env, start_new_session=True)
     try:
-        stdout, stderr = process.communicate(encoded, timeout=config.timeout_seconds)
+        stdout, stderr = process.communicate(encoded, timeout=timeout)
     except BaseException:
         if process.poll() is None:
             if os.name == "posix":
@@ -234,13 +249,30 @@ def _metadata(config, result, request_id, elapsed):
     if type(usage) is not dict:
         raise ValueError("invalid provider usage")
     fields = ("input_tokens", "output_tokens") if config.provider == "jev" else ("prompt_tokens", "completion_tokens")
-    inputs, outputs = (usage.get(field) for field in fields)
-    for count in (inputs, outputs):
+    # Validate each total on its own. A malformed total must not erase a valid
+    # count in the other one, or a ceiling breach that count already shows.
+    totals, invalid_totals = [], []
+    for field in fields:
+        count = usage.get(field)
         if count is not None:
-            integer(count)
-    cost = config.estimate(inputs, outputs)
+            try:
+                integer(count)
+            except ValueError:
+                invalid_totals.append(field)
+                count = None
+        totals.append(count)
+    inputs, outputs = totals
+    # With a malformed total the full charge is unknown; only its known part
+    # (the valid totals at the configured rates) is computed.
+    cost = None if invalid_totals else config.estimate(inputs, outputs)
+    known_minimum = None
+    if invalid_totals:
+        known_minimum = ((inputs or 0) * config.input_microusd_per_million
+                         + (outputs or 0) * config.output_microusd_per_million
+                         + 999_999) // 1_000_000
     violation = ((inputs is not None and inputs > config.max_input_tokens)
-                 or (outputs is not None and outputs > config.max_output_tokens))
+                 or (outputs is not None and outputs > config.max_output_tokens)
+                 or (known_minimum is not None and known_minimum > config.max_charge_microusd))
     revision = result.get("system_fingerprint") or result.get("model_revision")
     if not _recordable(revision):
         revision = None
@@ -264,6 +296,14 @@ def _metadata(config, result, request_id, elapsed):
                 "retry_policy": RETRY_POLICY,
                 "estimated_microusd": cost, "configuration_hash": config.identity,
                 "limits_breached": bool(violation)}
+    if invalid_totals:
+        metadata["invalid_usage_totals"] = invalid_totals
+        metadata["known_minimum_microusd"] = known_minimum
+        metadata["known_minimum_exceeds_reservation"] = known_minimum > config.max_charge_microusd
+        metadata["validation_error"] = "invalid provider usage total"
+        name = "Jev" if config.provider == "jev" else "Hugging Face"
+        raise _observed_error(name, None, metadata, detail="usage total",
+                              known_minimum=known_minimum)
     if config.provider == "hf":
         try:
             prompt_details = usage.get("prompt_tokens_details")
@@ -309,15 +349,19 @@ _OBSERVED_METADATA_FIELDS = (
     "timeout_seconds", "retry_policy", "estimated_microusd", "configuration_hash",
     "limits_breached", "validation_error",
 )
+# Present only when a usage total was malformed; all values are computed here.
+_USAGE_TOTAL_FIELDS = ("invalid_usage_totals", "known_minimum_microusd",
+                       "known_minimum_exceeds_reservation")
 
 
-def _observed_error(provider, cost, metadata, *, detail="response content"):
+def _observed_error(provider, cost, metadata, *, detail="response content", known_minimum=None):
     """Retain only bounded accounting/identity metadata; never include response content."""
     safe = {key: metadata.get(key) for key in _OBSERVED_METADATA_FIELDS}
+    safe.update({key: metadata[key] for key in _USAGE_TOTAL_FIELDS if key in metadata})
     if type(safe["serving_revision"]) is not str:
         safe["serving_revision"] = None
     return ObservedReplyError(f"invalid {provider} {detail}", cost,
-                              JsonSnapshot.capture(safe))
+                              JsonSnapshot.capture(safe), known_minimum_microusd=known_minimum)
 
 
 class JevAdapter:

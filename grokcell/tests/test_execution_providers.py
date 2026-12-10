@@ -642,3 +642,117 @@ def test_unencodable_provider_string_overage_survives_reopen(tmp_path, field):
             assert row["provider"]["returned_model"] is None
             assert row["provider"]["model_mismatch"] is True
         assert row["provider"]["serving_revision"] is None
+
+
+# OSAHR_Cell#29 outside review of 14f4352 (2026-12-09), findings 2 and 3.
+
+def _deadline_run(chooser, clock, runtime_class=None):
+    from grokcell.execution.examples import FixtureWorker, REPAIR, RepairFixtureVerifier
+    from grokcell.execution.records import Limits, Permission
+    from grokcell.execution.runtime import PreviewRuntime
+    return (runtime_class or PreviewRuntime)(
+        permission=Permission("test", "operator", ("read", "decide", "generate", "yield"), 2_000_000_000),
+        dependencies=JsonSnapshot.capture({"fixture": 1}), chooser=chooser,
+        workers={"generate": FixtureWorker(REPAIR)}, verifier=RepairFixtureVerifier(),
+        limits=Limits(max_seconds=30), clock=lambda: clock["now"])
+
+
+def test_run_deadline_is_rechecked_after_the_intent_commit():
+    from grokcell.execution.runtime import ExecutionBlocked, PreviewRuntime
+    clock = {"now": 100.0}
+    sends = []
+
+    class SlowIntentCommit(PreviewRuntime):
+        def _checkpoint(self, stage):
+            # Committing the provider step's intent uses up the remaining run time.
+            if stage == "intent" and self._pending_step == "decision":
+                clock["now"] = 131.0
+
+    def transport(*args):
+        sends.append(args)
+        return response(), "too-late", 1
+
+    runtime = _deadline_run(_OfflineJev(config(), transport=transport), clock, SlowIntentCommit)
+    observation = runtime.read("read", JsonSnapshot.capture({"failure": "wrong sum"}))
+    with pytest.raises(ExecutionBlocked, match="expired"):
+        runtime.decide("decision", observation, OFFERS)
+    assert sends == []
+    audit = runtime.audit()
+    row = next(row for row in audit["journal"] if row["step"] == "decision")
+    # Nothing was sent; the reservation stays counted and the step is never resent.
+    assert row["status"] == "outcome_unknown"
+    assert row["actual"] is None
+    assert audit["liability_microusd"] == config().max_charge_microusd
+
+
+def test_provider_transport_wait_is_capped_at_the_run_time_left(monkeypatch):
+    from grokcell.execution import providers
+    from grokcell.execution.ports import dispatch_window
+    timeouts = []
+
+    class FakeTransportChild:
+        """Stands in for the transport child; nothing is executed or sent."""
+        pid = 0
+        returncode = 0
+
+        def __init__(self, command, **_kwargs):
+            assert command[-1] == "grokcell.execution.http_worker"
+
+        def communicate(self, _data=None, timeout=None):
+            timeouts.append(timeout)
+            return json.dumps({"response": response(), "request_id": "capped",
+                               "elapsed_ms": 1}).encode(), b""
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "synthetic-test-token")
+    monkeypatch.setattr(providers.subprocess, "Popen", FakeTransportChild)
+    # Started at 100 with a 30-second run limit; at 128.5 there are 1.5 seconds left.
+    clock = {"now": 100.0}
+    runtime = _deadline_run(_OfflineJev(config()), clock)
+    observation = runtime.read("read", JsonSnapshot.capture({"failure": "wrong sum"}))
+    clock["now"] = 128.5
+    assert runtime.decide("decision", observation, OFFERS).choice.id == "repair"
+    assert len(timeouts) == 1
+    assert 0.5 < timeouts[0] <= 1.5
+    # Outside a runtime dispatch the configured timeout applies unchanged.
+    post(config(), {"state": "public test"})
+    assert timeouts[1] == config().timeout_seconds == 30
+    # With no time left nothing is started or sent.
+    with dispatch_window(0):
+        with pytest.raises(TimeoutError, match="run deadline"):
+            post(config(), {"state": "public test"})
+    assert len(timeouts) == 2
+
+
+@pytest.mark.parametrize("usage,inputs,outputs,invalid,known,exceeds", [
+    ({"prompt_tokens": 100_000, "completion_tokens": "many"}, 100_000, None,
+     ["completion_tokens"], 5000, True),
+    ({"prompt_tokens": 100_000, "completion_tokens": -1}, 100_000, None,
+     ["completion_tokens"], 5000, True),
+    ({"prompt_tokens": 100_000, "completion_tokens": True}, 100_000, None,
+     ["completion_tokens"], 5000, True),
+    ({"prompt_tokens": 1.5, "completion_tokens": 5000}, None, 5000,
+     ["prompt_tokens"], 900, False),
+])
+def test_malformed_usage_total_keeps_the_other_total_and_its_overage(
+        usage, inputs, outputs, invalid, known, exceeds):
+    body = {"model": "openai/gpt-oss-20b", "choices": [{"message": {"content": "{}"}}],
+            "usage": usage}
+    with pytest.raises(ObservedReplyError, match="usage total") as raised:
+        HuggingFaceWorker(config("hf"), transport=lambda *a: (body, "hf-bad-total", 1)).propose(
+            JsonSnapshot.capture({}))
+    metadata = raised.value.metadata.value()
+    # The full charge stays unknown; the valid total, its ceiling breach and the
+    # known part of the charge are kept.
+    assert raised.value.actual_microusd is None
+    assert raised.value.known_minimum_microusd == known
+    assert metadata["estimated_microusd"] is None
+    assert metadata["input_tokens"] == inputs and metadata["output_tokens"] == outputs
+    assert metadata["invalid_usage_totals"] == invalid
+    assert metadata["known_minimum_microusd"] == known
+    assert metadata["known_minimum_exceeds_reservation"] is exceeds
+    assert metadata["limits_breached"] is True
+    assert metadata["validation_error"] == "invalid provider usage total"
+    assert metadata["request_id"] == "hf-bad-total"

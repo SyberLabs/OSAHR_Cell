@@ -516,3 +516,100 @@ def test_restart_after_committed_proposal_has_exactly_enough_steps_to_check_and_
         assert accepted.revision == 1
         audit = runtime.audit()
         assert audit["steps"] == 5 and audit["calls"] == 2
+
+
+# OSAHR_Cell#29 outside review of 14f4352 (2026-12-09), findings 1 and 3, checked
+# after reopening durable state.
+
+def test_crash_after_dispatch_under_a_reserved_effect_keeps_intent_and_reservation(tmp_path):
+    """A worker registered under "read" is still a dispatch: recovery keeps its intent."""
+    class ProcessCrash(BaseException):
+        pass
+
+    sends = []
+
+    class DispatchUnderRead:
+        id = "synthetic-read-effect-worker-v1"
+        mode = "offline"
+        reservation_microusd = 50
+        runtime = None
+
+        def propose(self, request):
+            sends.append(request)
+            if len(sends) == 1:
+                # The request has left; the process dies before completion commits.
+                self.runtime._faulted = True
+                raise ProcessCrash()
+            return runtime_module.Reply(REPAIR)
+
+    worker = DispatchUnderRead()
+    options = dict(chooser=FixtureChooser("fetch"), workers={"read": worker})
+    offers = (ActionOffer("fetch", "read", "remote"),)
+    observed = JsonSnapshot.capture({"failure": "sum wrong"})
+    with open_run(tmp_path, **options) as runtime:
+        worker.runtime = runtime
+        observation = runtime.read("input", observed)
+        decision = runtime.decide("route", observation, offers)
+        with pytest.raises(ProcessCrash):
+            runtime.call("proposal", observation, decision, JsonSnapshot.capture({}),
+                         artifact_type="python_component")
+    with open_run(tmp_path, **options) as runtime:
+        audit = runtime.audit()
+        row = next(item for item in audit["journal"] if item["step"] == "proposal")
+        assert row["operation"] == "read"
+        assert row["dispatch"] is True
+        assert row["status"] == "outcome_unknown"
+        assert row["reserved"] == 50
+        assert audit["liability_microusd"] == 50
+        assert audit["calls"] == 1
+        observation = runtime.read("input", observed)
+        decision = runtime.decide("route", observation, offers)
+        with pytest.raises(OutcomeUnknown):
+            runtime.call("proposal", observation, decision, JsonSnapshot.capture({}),
+                         artifact_type="python_component")
+    assert len(sends) == 1
+
+
+def test_malformed_usage_total_keeps_known_overage_after_reopen(tmp_path):
+    from grokcell.execution.providers import HuggingFaceWorker
+
+    config = ProviderConfig("hf", "org/model:novita", ("org/model",),
+                            50_000, 180_000, 1000, 1000, 1000)
+    body = {"model": "org/model", "choices": [{"message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 100_000, "completion_tokens": "malformed"}}
+    sends = []
+
+    class OfflineHuggingFace(HuggingFaceWorker):
+        mode = "offline"
+
+    def transport(*_args):
+        sends.append("hf")
+        return body, "malformed-total", 1
+
+    options = dict(workers={"generate": OfflineHuggingFace(config, transport=transport)})
+    with open_run(tmp_path, **options) as runtime:
+        obs, choice = prepare(runtime)
+        with pytest.raises(ObservedReplyError, match="usage total"):
+            runtime.call("proposal", obs, choice, JsonSnapshot.capture({}),
+                         artifact_type="python_component")
+    with open_run(tmp_path, **options) as runtime:
+        audit = runtime.audit()
+        row = next(item for item in audit["journal"] if item["step"] == "proposal")
+        # The full charge stays unknown; the known part (100000 input tokens at
+        # 50000 micro-USD per million = 5000) exceeds the 1000 reservation.
+        assert row["status"] == "outcome_unknown"
+        assert row["actual"] is None
+        assert row["reserved"] == 1000
+        assert row["known_minimum"] == 5000
+        assert row["provider"]["input_tokens"] == 100_000
+        assert row["provider"]["output_tokens"] is None
+        assert row["provider"]["estimated_microusd"] is None
+        assert row["provider"]["invalid_usage_totals"] == ["completion_tokens"]
+        assert row["provider"]["known_minimum_microusd"] == 5000
+        assert row["provider"]["known_minimum_exceeds_reservation"] is True
+        assert row["provider"]["limits_breached"] is True
+        assert audit["liability_microusd"] == 5000
+        assert audit["bound_breached"] is True
+        with pytest.raises(ExecutionBlocked, match="accounting bound breached"):
+            prepare(runtime)
+    assert sends == ["hf"]

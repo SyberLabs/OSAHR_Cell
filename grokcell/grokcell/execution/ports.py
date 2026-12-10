@@ -1,10 +1,33 @@
 """Trusted-host adapter seams. Implementations never receive the runtime itself."""
 from __future__ import annotations
 
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol
 
 from .records import ActionOffer, Candidate, CheckResult, JsonSnapshot, Observation, integer, text
+
+# Monotonic instant by which the operation the runtime is dispatching must end.
+# The runtime sets it from the run deadline; a trusted transport caps its own
+# local wait with it. Adapters still never receive the runtime itself.
+_dispatch_deadline: ContextVar[float | None] = ContextVar("grokcell_dispatch_deadline", default=None)
+
+
+@contextmanager
+def dispatch_window(seconds: float):
+    token = _dispatch_deadline.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _dispatch_deadline.reset(token)
+
+
+def dispatch_seconds_left() -> float | None:
+    """Seconds left before the run deadline, or None outside a runtime dispatch."""
+    deadline = _dispatch_deadline.get()
+    return None if deadline is None else deadline - time.monotonic()
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,13 +49,18 @@ class ObservedReplyError(ValueError):
     """Invalid provider content after billable usage was observed."""
 
     def __init__(self, message: str, actual_microusd: int | None,
-                 metadata: JsonSnapshot):
+                 metadata: JsonSnapshot, *, known_minimum_microusd: int | None = None):
         if actual_microusd is not None:
             integer(actual_microusd)
+        if known_minimum_microusd is not None:
+            integer(known_minimum_microusd)
         if type(metadata) is not JsonSnapshot:
             raise TypeError("observed provider metadata required")
         super().__init__(message)
         self.actual_microusd = actual_microusd
+        # When the full charge is unknown: the part of it that is known (from
+        # the valid usage totals). The runtime never lets liability fall below it.
+        self.known_minimum_microusd = known_minimum_microusd
         self.metadata = metadata
 
 

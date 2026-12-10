@@ -12,7 +12,8 @@ import time
 from dataclasses import asdict
 from typing import Callable
 
-from .ports import DecisionAdapter, ObservedReplyError, Reply, Verifier, WorkerAdapter
+from .ports import (DecisionAdapter, ObservedReplyError, Reply, Verifier, WorkerAdapter,
+                    dispatch_window)
 from .records import (AcceptedState, ActionOffer, Candidate, Decision, Evidence,
                       JsonSnapshot, Limits, Observation, Permission, digest, integer, text)
 
@@ -105,8 +106,23 @@ class PreviewRuntime:
             raise ExecutionBlocked("step limit")
         self._steps += 1
 
+    def _remaining_seconds(self) -> float:
+        """Time left before the run deadline; refuses at or after it."""
+        now = self._clock()
+        if type(now) not in (int, float) or not math.isfinite(now) or now < self._last_time:
+            raise ExecutionBlocked("invalid or regressed clock")
+        self._last_time = now
+        remaining = min(self._permission.expires_at - now,
+                        self._limits.max_seconds - (now - self._started))
+        if remaining <= 0:
+            raise ExecutionBlocked("expired")
+        return remaining
+
     def _liability(self) -> int:
-        return sum(row["actual"] if row["actual"] is not None else row["reserved"]
+        # An unknown charge counts as its reservation, or as its known part when
+        # that is larger, so liability never falls below a charge already known.
+        return sum(row["actual"] if row["actual"] is not None
+                   else max(row["reserved"], row.get("known_minimum") or 0)
                    for row in self._journal.values())
 
     def _complete_locked(self, effect: str, row: dict, result, actual) -> None:
@@ -120,8 +136,15 @@ class PreviewRuntime:
         self._guard(effect, allow_paused=effect == "yield")
 
     def _run(self, step: str, effect: str, binding: object, operation: Callable,
-             *, reserve: int | None = None, fresh_revision: int | None = None):
+             *, reserve: int | None = None, fresh_revision: int | None = None,
+             dispatch: bool = False):
         text(step)
+        if type(dispatch) is not bool:
+            raise ExecutionBlocked("explicit Boolean dispatch flag required")
+        # A step is local only if it dispatches to no adapter AND its effect is
+        # one of the local ones. The effect alone is not enough: a trusted
+        # workflow may register a worker under "read", "admit" or "yield".
+        local = not dispatch and effect in ("read", "admit", "yield")
         if reserve is not None:
             integer(reserve)
         key = digest([1, effect, binding, reserve])
@@ -150,8 +173,11 @@ class PreviewRuntime:
                 if self._liability() + reserve > self._limits.max_microusd:
                     raise ExecutionBlocked("reservation exceeds budget")
                 self._calls += 1
-            row = {"operation": effect, "binding": key, "status": "started", "ordinal": self._steps,
-                   "reserved": reserve or 0, "actual": None, "result": None}
+            # "dispatch" is persisted with the intent so recovery never mistakes an
+            # adapter dispatch for a local step, whatever its permission effect.
+            row = {"operation": effect, "dispatch": dispatch, "binding": key, "status": "started",
+                   "ordinal": self._steps, "reserved": reserve or 0, "actual": None,
+                   "known_minimum": None, "result": None}
             self._journal[step] = row
             self._active = True
             self._pending_step = step
@@ -161,21 +187,28 @@ class PreviewRuntime:
                 self._active = False
                 raise
         try:
-            if effect in ("read", "admit", "yield"):
-                # These callbacks only mutate local state. Keep that mutation and
-                # its journal receipt under one lock so operator checkpoints see
-                # either the old state or the completed transition.
-                with self._lock:
+            # The intent commit can take time. Re-check the run deadline after it
+            # and before anything is dispatched; a refusal here leaves the row
+            # outcome_unknown with its reservation still counted.
+            with self._lock:
+                remaining = self._remaining_seconds()
+            # A trusted transport caps its local wait at the time remaining.
+            with dispatch_window(remaining):
+                if local:
+                    # These callbacks only mutate local state. Keep that mutation and
+                    # its journal receipt under one lock so operator checkpoints see
+                    # either the old state or the completed transition.
+                    with self._lock:
+                        result, actual = operation()
+                        if actual is not None:
+                            integer(actual)
+                        self._complete_locked(effect, row, result, actual)
+                else:
                     result, actual = operation()
                     if actual is not None:
                         integer(actual)
-                    self._complete_locked(effect, row, result, actual)
-            else:
-                result, actual = operation()
-                if actual is not None:
-                    integer(actual)
-                with self._lock:
-                    self._complete_locked(effect, row, result, actual)
+                    with self._lock:
+                        self._complete_locked(effect, row, result, actual)
             return result
         except ObservedReplyError as error:
             with self._lock:
@@ -185,6 +218,13 @@ class PreviewRuntime:
                     if error.actual_microusd is not None:
                         row["actual"] = error.actual_microusd
                         if error.actual_microusd > row["reserved"]:
+                            self._breach = True
+                    elif error.known_minimum_microusd is not None:
+                        # The full charge stays unknown (actual is None), but the
+                        # known part is kept, and breaches the run if it already
+                        # exceeds the reservation.
+                        row["known_minimum"] = error.known_minimum_microusd
+                        if error.known_minimum_microusd > row["reserved"]:
                             self._breach = True
                     if type(metadata) is dict and metadata.get("limits_breached") is True:
                         self._breach = True
@@ -252,7 +292,7 @@ class PreviewRuntime:
 
         return self._run(step, "decide", [observation.identity, offers_hash, self._chooser.id],
                          operation, reserve=reserve_microusd,
-                         fresh_revision=observation.state_revision)
+                         fresh_revision=observation.state_revision, dispatch=True)
 
     def call(self, step: str, observation: Observation, decision: Decision,
              request: JsonSnapshot, *, artifact_type: str,
@@ -281,7 +321,8 @@ class PreviewRuntime:
 
         binding = [observation.identity, asdict(decision), request.identity, artifact_type, worker.id]
         return self._run(step, decision.choice.effect, binding, operation,
-                         reserve=reserve_microusd, fresh_revision=observation.state_revision)
+                         reserve=reserve_microusd, fresh_revision=observation.state_revision,
+                         dispatch=True)
 
     def check(self, step: str, candidate: Candidate) -> Evidence:
         self._candidate(candidate)

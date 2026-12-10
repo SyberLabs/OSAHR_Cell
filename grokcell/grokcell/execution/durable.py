@@ -113,16 +113,23 @@ class DurableRuntime(PreviewRuntime):
             raise ExecutionBlocked("invalid journal size")
         for step, row in list(journal.items()):
             text(step)
-            if (type(row) is not dict or not {"operation", "binding", "status", "reserved", "actual", "result"} <= set(row)
-                    or row["status"] not in ("started", "complete", "outcome_unknown")):
+            if (type(row) is not dict
+                    or not {"operation", "dispatch", "binding", "status", "reserved", "actual",
+                            "known_minimum", "result"} <= set(row)
+                    or row["status"] not in ("started", "complete", "outcome_unknown")
+                    or type(row["dispatch"]) is not bool):
                 raise ExecutionBlocked("invalid journal row")
             integer(row["reserved"])
-            if row["actual"] is not None:
-                integer(row["actual"])
+            for key in ("actual", "known_minimum"):
+                if row[key] is not None:
+                    integer(row[key])
             if row["status"] == "started":
-                if row["operation"] in ("read", "admit", "yield"):
-                    # These operations have no separately committed external effects.
-                    # Their result and state change share the same generation commit.
+                if row["dispatch"] is False and row["operation"] in ("read", "admit", "yield"):
+                    # These local operations have no separately committed external
+                    # effects. Their result and state change share the same
+                    # generation commit. A dispatch to an adapter is never dropped
+                    # here, whatever its permission effect: it keeps its intent and
+                    # its reservation, and is never resent automatically.
                     del journal[step]
                 else:
                     row["status"] = "outcome_unknown"
