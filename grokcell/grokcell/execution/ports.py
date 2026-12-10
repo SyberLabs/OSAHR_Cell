@@ -35,6 +35,9 @@ class Reply:
     value: str | bytes
     actual_microusd: int | None = 0
     metadata: JsonSnapshot | None = None
+    # When actual_microusd is None (full charge unknown): the known part of the
+    # charge, which the runtime never lets liability fall below.
+    known_minimum_microusd: int | None = None
 
     def __post_init__(self):
         if type(self.value) not in (str, bytes):
@@ -43,6 +46,8 @@ class Reply:
             raise TypeError("reply metadata must be an immutable snapshot")
         if self.actual_microusd is not None:
             integer(self.actual_microusd)
+        if self.known_minimum_microusd is not None:
+            integer(self.known_minimum_microusd)
 
 
 class ObservedReplyError(ValueError):

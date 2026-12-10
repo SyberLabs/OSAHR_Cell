@@ -262,11 +262,11 @@ def _metadata(config, result, request_id, elapsed):
                 count = None
         totals.append(count)
     inputs, outputs = totals
-    # With a malformed total the full charge is unknown; only its known part
-    # (the valid totals at the configured rates) is computed.
+    # With a malformed or missing billable total the full charge is unknown;
+    # only its known part (the valid totals at the configured rates) is computed.
     cost = None if invalid_totals else config.estimate(inputs, outputs)
     known_minimum = None
-    if invalid_totals:
+    if cost is None:
         known_minimum = ((inputs or 0) * config.input_microusd_per_million
                          + (outputs or 0) * config.output_microusd_per_million
                          + 999_999) // 1_000_000
@@ -296,14 +296,14 @@ def _metadata(config, result, request_id, elapsed):
                 "retry_policy": RETRY_POLICY,
                 "estimated_microusd": cost, "configuration_hash": config.identity,
                 "limits_breached": bool(violation)}
-    if invalid_totals:
-        metadata["invalid_usage_totals"] = invalid_totals
+    if known_minimum is not None:
         metadata["known_minimum_microusd"] = known_minimum
         metadata["known_minimum_exceeds_reservation"] = known_minimum > config.max_charge_microusd
+    if invalid_totals:
+        metadata["invalid_usage_totals"] = invalid_totals
         metadata["validation_error"] = "invalid provider usage total"
         name = "Jev" if config.provider == "jev" else "Hugging Face"
-        raise _observed_error(name, None, metadata, detail="usage total",
-                              known_minimum=known_minimum)
+        raise _observed_error(name, None, metadata, detail="usage total")
     if config.provider == "hf":
         try:
             prompt_details = usage.get("prompt_tokens_details")
@@ -349,19 +349,20 @@ _OBSERVED_METADATA_FIELDS = (
     "timeout_seconds", "retry_policy", "estimated_microusd", "configuration_hash",
     "limits_breached", "validation_error",
 )
-# Present only when a usage total was malformed; all values are computed here.
+# Present only when the full charge is unknown (a billable usage total missing or
+# malformed); all values are computed here.
 _USAGE_TOTAL_FIELDS = ("invalid_usage_totals", "known_minimum_microusd",
                        "known_minimum_exceeds_reservation")
 
 
-def _observed_error(provider, cost, metadata, *, detail="response content", known_minimum=None):
+def _observed_error(provider, cost, metadata, *, detail="response content"):
     """Retain only bounded accounting/identity metadata; never include response content."""
     safe = {key: metadata.get(key) for key in _OBSERVED_METADATA_FIELDS}
     safe.update({key: metadata[key] for key in _USAGE_TOTAL_FIELDS if key in metadata})
     if type(safe["serving_revision"]) is not str:
         safe["serving_revision"] = None
-    return ObservedReplyError(f"invalid {provider} {detail}", cost,
-                              JsonSnapshot.capture(safe), known_minimum_microusd=known_minimum)
+    return ObservedReplyError(f"invalid {provider} {detail}", cost, JsonSnapshot.capture(safe),
+                              known_minimum_microusd=metadata.get("known_minimum_microusd"))
 
 
 class JevAdapter:
@@ -402,7 +403,8 @@ class JevAdapter:
                     or abs(sum(values) - 1) > 0.02):
                 raise ValueError("invalid probabilities")
             metadata.update(confidence=confidence, probabilities=probabilities)
-            return Reply(answer["choice"], cost, JsonSnapshot.capture(metadata))
+            return Reply(answer["choice"], cost, JsonSnapshot.capture(metadata),
+                         known_minimum_microusd=metadata.get("known_minimum_microusd"))
         except Exception:
             raise _observed_error("Jev", cost, metadata) from None
 
@@ -442,7 +444,8 @@ class HuggingFaceWorker:
                 content = parsed[self.output_key].encode("utf-8")
             else:
                 content = canonical(parsed)
-            return Reply(content, cost, JsonSnapshot.capture(metadata))
+            return Reply(content, cost, JsonSnapshot.capture(metadata),
+                         known_minimum_microusd=metadata.get("known_minimum_microusd"))
         except Exception:
             raise _observed_error("Hugging Face", cost, metadata) from None
 

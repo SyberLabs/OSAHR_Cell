@@ -614,3 +614,49 @@ def test_malformed_usage_total_keeps_known_overage_after_reopen(tmp_path):
         with pytest.raises(ExecutionBlocked, match="accounting bound breached"):
             prepare(runtime)
     assert sends == ["hf"]
+
+
+# OSAHR_Cell#29 internal review of 289e370 (2026-12-10): a missing completion
+# total next to an input total over its ceiling.
+
+def test_missing_usage_total_keeps_known_overage_after_reopen(tmp_path):
+    from grokcell.execution.providers import HuggingFaceWorker
+
+    config = ProviderConfig("hf", "org/model:novita", ("org/model",),
+                            50_000, 180_000, 1000, 1000, 1000)
+    body = {"model": "org/model", "choices": [{"message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 100_000}}
+    sends = []
+
+    class OfflineHuggingFace(HuggingFaceWorker):
+        mode = "offline"
+
+    def transport(*_args):
+        sends.append("hf")
+        return body, "missing-total", 1
+
+    options = dict(workers={"generate": OfflineHuggingFace(config, transport=transport)})
+    with open_run(tmp_path, **options) as runtime:
+        obs, choice = prepare(runtime)
+        # The reply is accepted and the step completes, then the breached bound
+        # stops the run.
+        with pytest.raises(ExecutionBlocked, match="accounting bound breached"):
+            runtime.call("proposal", obs, choice, JsonSnapshot.capture({}),
+                         artifact_type="python_component")
+    with open_run(tmp_path, **options) as runtime:
+        audit = runtime.audit()
+        row = next(item for item in audit["journal"] if item["step"] == "proposal")
+        # Full charge unknown; the known input charge (5000) exceeds the 1000
+        # reservation, and liability is at least that known charge.
+        assert row["status"] == "complete"
+        assert row["actual"] is None
+        assert row["reserved"] == 1000
+        assert row["known_minimum"] == 5000
+        assert row["provider"]["input_tokens"] == 100_000
+        assert row["provider"]["output_tokens"] is None
+        assert row["provider"]["limits_breached"] is True
+        assert audit["liability_microusd"] == 5000
+        assert audit["bound_breached"] is True
+        with pytest.raises(ExecutionBlocked, match="accounting bound breached"):
+            prepare(runtime)
+    assert sends == ["hf"]

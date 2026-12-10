@@ -756,3 +756,24 @@ def test_malformed_usage_total_keeps_the_other_total_and_its_overage(
     assert metadata["limits_breached"] is True
     assert metadata["validation_error"] == "invalid provider usage total"
     assert metadata["request_id"] == "hf-bad-total"
+
+
+# OSAHR_Cell#29 internal review of 289e370 (2026-12-10): a missing total is the
+# same case as a malformed one; its known part must reach the runtime too.
+
+def test_missing_usage_total_keeps_the_known_part_of_the_charge_on_the_reply():
+    body = {"model": "openai/gpt-oss-20b", "choices": [{"message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 100_000}}
+    reply = HuggingFaceWorker(config("hf"), transport=lambda *a: (body, "hf-missing-total", 1)).propose(
+        JsonSnapshot.capture({}))
+    metadata = reply.metadata.value()
+    # 100000 input tokens at 50000 micro-USD per million = 5000; the 1000
+    # reservation is exceeded, and the full charge stays unknown.
+    assert reply.actual_microusd is None
+    assert reply.known_minimum_microusd == 5000
+    assert metadata["estimated_microusd"] is None
+    assert metadata["input_tokens"] == 100_000 and metadata["output_tokens"] is None
+    assert metadata["known_minimum_microusd"] == 5000
+    assert metadata["known_minimum_exceeds_reservation"] is True
+    assert metadata["limits_breached"] is True
+    assert "invalid_usage_totals" not in metadata

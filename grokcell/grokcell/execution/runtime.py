@@ -80,6 +80,13 @@ class PreviewRuntime:
                 row["actual"] = reply.actual_microusd
                 if reply.actual_microusd > row["reserved"]:
                     self._breach = True
+            elif reply.known_minimum_microusd is not None:
+                # Full charge unknown (a usage total missing): keep its known
+                # part, which liability never falls below, and breach the run
+                # if that part already exceeds the reservation.
+                row["known_minimum"] = reply.known_minimum_microusd
+                if reply.known_minimum_microusd > row["reserved"]:
+                    self._breach = True
 
     def _guard(self, effect: str, *, count: bool = False, allow_paused: bool = False):
         if self._faulted:
@@ -137,7 +144,9 @@ class PreviewRuntime:
 
     def _run(self, step: str, effect: str, binding: object, operation: Callable,
              *, reserve: int | None = None, fresh_revision: int | None = None,
-             dispatch: bool = False):
+             dispatch: bool):
+        # "dispatch" has no default: every caller states it, so a new dispatching
+        # operation can never fall back into the local-step recovery deletion.
         text(step)
         if type(dispatch) is not bool:
             raise ExecutionBlocked("explicit Boolean dispatch flag required")
@@ -265,7 +274,8 @@ class PreviewRuntime:
             self._observations[result.identity] = result
             return result, 0
 
-        return self._run(step, "read", [value.identity, self._dependencies.identity], operation)
+        return self._run(step, "read", [value.identity, self._dependencies.identity], operation,
+                         dispatch=False)
 
     def decide(self, step: str, observation: Observation,
                offers: tuple[ActionOffer, ...], *, reserve_microusd: int = 0) -> Decision:
@@ -316,7 +326,12 @@ class PreviewRuntime:
                 raise ExecutionBlocked("candidate byte limit")
             result = Candidate(artifact_type, reply.value, observation.dependency_hash,
                                observation.state_revision, step)
-            self._candidates[result.identity] = result
+            # The worker call runs outside the lock; record the candidate under it,
+            # so an operator checkpoint (cancel, revoke) never iterates the
+            # candidates while this insert changes them. Order is unchanged:
+            # the candidate is recorded before the journal row completes.
+            with self._lock:
+                self._candidates[result.identity] = result
             return result, reply.actual_microusd
 
         binding = [observation.identity, asdict(decision), request.identity, artifact_type, worker.id]
@@ -341,7 +356,7 @@ class PreviewRuntime:
             return result, 0
 
         return self._run(step, "check", [candidate.identity, contract_hash], operation,
-                         fresh_revision=candidate.base_revision)
+                         fresh_revision=candidate.base_revision, dispatch=False)
 
     def _assurance(self) -> str:
         return "offline_preview"
@@ -374,7 +389,7 @@ class PreviewRuntime:
                 return result, 0
 
         return self._run(step, "admit", [candidate.identity, evidence.identity], operation,
-                         fresh_revision=candidate.base_revision)
+                         fresh_revision=candidate.base_revision, dispatch=False)
 
     def yield_(self, step: str, reason: str) -> JsonSnapshot:
         text(reason)
@@ -382,7 +397,7 @@ class PreviewRuntime:
             self._paused = True
             return JsonSnapshot.capture({"reason": reason}), 0
 
-        return self._run(step, "yield", reason, operation)
+        return self._run(step, "yield", reason, operation, dispatch=False)
 
     def resume(self):
         """Continue the same object; this is NOT process-restart recovery."""
