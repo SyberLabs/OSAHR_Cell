@@ -18,7 +18,8 @@ Goals:
 
 - Decoding a checkpoint or an event segment never executes code chosen by the writer, never imports a module named in the data, and never constructs a type outside a closed list.
 - The encoding is exact: every value that affects a hash, a replay or a future random draw comes back bit-for-bit, including the difference between `int` and `float` and between `list` and `tuple`, both of which the canonical hash distinguishes (`osahr/canonical.py:63-70,103-110`).
-- The encoding is canonical: one snapshot has exactly one byte encoding, so a SHA-256 of the bytes is meaningful and a decoder can reject anything that is not in canonical form.
+- The encoding is canonical: one snapshot has exactly one uncompressed byte encoding, so a decoder can reject anything that is not in canonical form (section 1.1 says why the definition is on the uncompressed bytes).
+- Decoding never evaluates an expression. Every expression that a checkpoint can carry is either taken from the model instead of the stored bytes, checked against the model before it can be evaluated, or protected by the authenticator (sections 1.5 and 3).
 - The hosted path verifies a key-based authenticator before it parses any stored byte.
 - No new runtime dependency for the kernel (`pyproject.toml:5-18` lists none today).
 
@@ -32,7 +33,9 @@ Non-goals:
 
 ### 1.1 Choice of container: canonical JSON, not CBOR or msgpack
 
-The format is UTF-8 canonical JSON (sorted keys, no whitespace, `allow_nan=False`, the same settings as `osahr/canonical.py:125-132`), gzip-compressed with a zero modification time so that compression is byte-deterministic.
+The format is UTF-8 canonical JSON (sorted keys, no whitespace, `allow_nan=False`, the same settings as `osahr/canonical.py:125-132`), then gzip-compressed.
+
+"Canonical" is defined on the uncompressed bytes: the magic followed by the canonical JSON. The decoder checks canonical form there, and the round-trip byte test of section 5.1 compares uncompressed bytes. The writer compresses in memory with `gzip.compress(data, compresslevel=9, mtime=0)`. That writes a header with no file name and a zero modification time, and uses a fixed level, so one writer build gives the same compressed bytes every time. Nothing relies on compressed bytes being identical across zlib builds, which the format does not promise. Today's writer does not get this far: `save_checkpoint` uses `gzip.open(path)` (`osahr/persistence.py:42`), which puts the file name into the gzip header, and #34 calls it with a random temporary name (`grokcell/grokcell/hosted_replay.py:400,406` (#34)), so two saves of the same snapshot give different stored bytes. The hosted layer hashes and authenticates the stored bytes exactly as written (section 3.4), so it never needs to reproduce them.
 
 Reasons:
 
@@ -52,7 +55,7 @@ Reasons:
 | `["none"]` | `None` | |
 | `["bool", b]` | `bool` | JSON `true` or `false` |
 | `["int", "d"]` | `int` | decimal, no sign on zero, no leading zeros, no `+`, no spaces; at most a fixed number of digits |
-| `["float", "h"]` | finite `float` | `float.fromhex(h).hex() == h`; non-finite is refused, as `canonicalize` refuses it (`osahr/canonical.py:68-69`) |
+| `["float", "h"]` | finite `float` | `float.fromhex(h).hex() == h`, and the result is finite. `float.fromhex` itself accepts `"inf"`, `"-inf"` and `"nan"`, and `"inf".hex()` gives `"inf"` back, so the finiteness test is a separate, explicit step. Non-finite is refused, as `canonicalize` refuses it (`osahr/canonical.py:68-69`) |
 | `["str", s]` | `str` | |
 | `["entity_id", "n:c"]` | `EntityId` (`osahr/ids.py:8-23`) | `str(EntityId.parse(t)) == t`; both parts lowercase hex, zero-padded to at least 16 digits as `__str__` writes them (`osahr/ids.py:17-18`) |
 | `["mapping", "builtins.dict", [[k, v], ...]]` | `dict` | keys all `str` or all `EntityId`, in sorted order, no duplicates (`osahr/canonical.py:83-97`) |
@@ -74,21 +77,27 @@ Fields are listed in declaration order. "Derived" means the field is not written
 | Type and definition | Field: encoding |
 |---|---|
 | `RuntimeSnapshot` (`osahr/runtime_state.py:100-128`) | `model_hash`: str (64 hex). `config`: RuntimeConfig record. `graph`: Hypergraph record. `boundary`: BoundaryState record. `rules`: ordered list of Rule records; the dict key is the record's `rule_id`, and the restore check `rule_id == rule.rule_id` (`osahr/snapshot_restore.py:121-127`) then holds by construction. `parameters`, `memory`: V mapping. `time`, `last_event_time`: V number. `event_index`: V int. `root_seed`: V int. `rng_states`: ordered list of `[domain: str, [w0, w1, w2, w3]]` with each word a V int (the tuple type is restored on decode, `osahr/runtime_state.py:113`). `recent_event_times`: list of V numbers, decoded to a `tuple` (required by `osahr/snapshot_restore.py:97-98`). `external_queue`, `adaptation_queue`, `meta_queue`, `output_events`: lists of the matching records, in stored order (restore re-heapifies queues, `osahr/snapshot_restore.py:290-295`). `pending_internal`: PendingInternalEvent record or `null`. `run_id`: str. `scheduler_kind`: SchedulerKind value. `next_reaction_snapshot`: NextReactionSnapshot record or `null`. `next_reaction_initialized`, `continuation_allowed`: bool. `thinning_audit`: ThinningAudit record. `format_version`, `identity_version`: JSON integers. `integrity_hash`: str; after decoding, the decoder recomputes `calculate_integrity_hash()` (`osahr/runtime_state.py:130-191`) and refuses a mismatch, before `restore_runtime` repeats the same check (`osahr/snapshot_restore.py:270-279`). |
-| `RuntimeConfig` (`osahr/model.py:20-38`) | Every field by name: the eight limit fields as V numbers (`max_simulation_time` may be `["inf"]`), `invalid_hazard_policy` and `matcher_backend` as str, `scheduler` as SchedulerKind value, `incremental_verify` as bool. The constructor's validation (`osahr/model.py:40-101`) runs on decode. Writing V numbers keeps `1` and `1.0` distinct, so `config == snapshot.config` (`osahr/snapshot_restore.py:45`) and the `run_id` derivation over `config.to_canonical()` (`osahr/runtime.py:155-163`) see the same values. `scheduler` is written as the enum value even if the caller passed a plain string (`osahr/model.py:33`); the two compare equal because `SchedulerKind` is a `str` enum (`osahr/schedulers.py:25`). |
+| `RuntimeConfig` (`osahr/model.py:20-38`) | Every field by name. The 11 numeric fields are V numbers: the nine limits `max_events`, `max_vertices`, `max_edges`, `max_incidences`, `max_matches_per_rule`, `max_total_activity`, `max_simulation_time`, `max_events_per_time_window` and `explosion_window` (`osahr/model.py:22-30`), plus `thinning_window` and `max_thinning_windows_per_plan` (`osahr/model.py:37-38`). Only `max_simulation_time` may be `["inf"]`. `invalid_hazard_policy` and `matcher_backend` are str, `scheduler` is a SchedulerKind value, and `incremental_verify` is bool. The constructor's validation (`osahr/model.py:40-101`) runs on decode. Writing V numbers keeps `1` and `1.0` distinct, so `config == snapshot.config` (`osahr/snapshot_restore.py:45`) and the `run_id` derivation over `config.to_canonical()` (`osahr/runtime.py:155-163`) see the same values. `scheduler` is written as the enum value even if the caller passed a plain string (`osahr/model.py:33`); the two compare equal because `SchedulerKind` is a `str` enum (`osahr/schedulers.py:25`). |
 
 **Graph and schema**
 
 | Type and definition | Field: encoding |
 |---|---|
-| `Hypergraph` (`osahr/graph.py:84-125`) | `schema`: Schema record. `namespace`, `next_counter`: V int (the `IdAllocator` state, `osahr/ids.py:26-29`). `epoch`: V int. `vertices`: list of Vertex records in insertion order. `edges`: list of Hyperedge records in insertion order. Decoding calls the constructor, which re-adds every vertex and edge with full schema validation and runs `validate()` (`osahr/graph.py:106-124`), then sets epoch and counter the way `clone()` does (`osahr/graph.py:137-160`). The indexes `vertices_by_type`, `edges_by_type` and `incidences_by_vertex` (`osahr/graph.py:96-102`) are derived. `epoch` must be written explicitly: it is not part of `Hypergraph.to_canonical()` (`osahr/graph.py:420-459`) and so not covered by the snapshot integrity hash, yet a pending event's match carries a `graph_epoch` (`osahr/matcher.py:35`) and the index hash reads `graph.epoch` (`osahr/runtime.py:212-215`). |
+| `Hypergraph` (`osahr/graph.py:84-125`) | `schema_hash`: str (64 hex), **not** a Schema record; see "Schema is taken from the model" below. `namespace`, `next_counter`: V int (the `IdAllocator` state, `osahr/ids.py:26-29`). `epoch`: V int. `vertices`: list of Vertex records in insertion order. `edges`: list of Hyperedge records in insertion order. The decoder first requires `schema_hash == model.graph.schema.hash` and refuses otherwise, before any vertex or edge is built. Only then does it call the constructor with `copy.deepcopy(model.graph.schema)`. The constructor re-adds every vertex and edge with full schema validation and runs `validate()` (`osahr/graph.py:106-124`), and the decoder then sets epoch and counter the way `clone()` does (`osahr/graph.py:137-160`). The indexes `vertices_by_type`, `edges_by_type` and `incidences_by_vertex` (`osahr/graph.py:96-102`) are derived. `epoch` must be written explicitly: it is not part of `Hypergraph.to_canonical()` (`osahr/graph.py:420-459`) and so not covered by the snapshot integrity hash, yet a pending event's match carries a `graph_epoch` (`osahr/matcher.py:35`) and the index hash reads `graph.epoch` (`osahr/runtime.py:212-215`). |
 | `Vertex` (`osahr/graph.py:30-34`) | `entity_id`: V entity_id. `type_id`: str. `attributes`: V mapping. |
 | `Hyperedge` (`osahr/graph.py:37-43`) | `entity_id`: V entity_id. `type_id`: str. `tail`, `head`: lists of Incidence records. `attributes`: V mapping. |
 | `Incidence` (`osahr/graph.py:21-27`) | `edge_id`, `vertex_id`: V entity_id. `side`: Side value (`osahr/graph.py:16-18`). `role`: str. `ordinal`: V int. |
-| `Schema` (`osahr/schema.py:109-128`) | `schema_id`, `version`: str. `vertex_types`, `edge_types`: lists of records in insertion order. `hash` is derived by the constructor (`osahr/schema.py:128`); `_ancestors` is derived (`osahr/schema.py:127`). The restore path then compares the schema hash to the model's (`osahr/snapshot_restore.py:117-118`). |
-| `VertexType` (`osahr/schema.py:73-79`) | `type_id`: str. `attributes`: ordered list of `[name, AttributeSpec record]`. `parents`: sorted list of str, decoded to `frozenset`. `allow_extensions`: bool. `invariants`: list of Expr. |
-| `HyperedgeType` (`osahr/schema.py:99-106`) | `type_id`: str. `tail_ports`, `head_ports`: ordered lists of `[role, PortSpec record]`. `attributes`: as in VertexType. `allow_extensions`: bool. `invariants`: list of Expr. |
-| `PortSpec` (`osahr/schema.py:82-96`) | `role`, `accepted_vertex_type`: str. `minimum`: V int. `maximum`: V int or `null`. `ordered`, `allow_subtypes`, `repeated_vertices`: bool. |
-| `AttributeSpec` (`osahr/schema.py:25-35`) | `kind`: ValueKind value (`osahr/schema.py:16-22`). `required`, `mutable`, `nullable`, `indexed`: bool. `default`: V. `minimum`, `maximum`: V number or V none (the schema hash includes them with their Python type, `osahr/schema.py:250-251`). `choices`: V set (frozenset) or V none. |
+| `Schema` (`osahr/schema.py:109-128`) | **Not stored.** Taken from the model, after `Hypergraph.schema_hash` has been checked against it. |
+| `VertexType` (`osahr/schema.py:73-79`), `HyperedgeType` (`osahr/schema.py:99-106`), `PortSpec` (`osahr/schema.py:82-96`) | **Not stored**, because they are reachable only through `Schema`. Their `invariants` are Expr values (`osahr/schema.py:79,106`). |
+| `AttributeSpec` (`osahr/schema.py:25-35`) | Still stored, because it is also reachable through `BoundaryHandle.payload_schema` (`osahr/boundary.py:36`). `kind`: ValueKind value (`osahr/schema.py:16-22`). `required`, `mutable`, `nullable`, `indexed`: bool. `default`: V. `minimum`, `maximum`: V number or V none (the schema hash includes them with their Python type, `osahr/schema.py:250-251`). `choices`: V set (frozenset) or V none. It holds no expression. |
+
+**Schema is taken from the model.** Schema invariants are expressions, and they are evaluated whenever a vertex or edge is added or validated: the graph constructor calls `add_vertex` and `add_edge` (`osahr/graph.py:106-123`), which call `materialize_vertex_attributes` and `materialize_edge_attributes` (`osahr/graph.py:175,247`), which evaluate every invariant (`osahr/schema.py:217-222,233-238`); `validate()` does the same again (`osahr/graph.py:384,402`). If a checkpoint stored its own schema, decoding the graph would evaluate stored expression text inside `decode`. The current restore checks the schema hash against the model only later (`osahr/snapshot_restore.py:117-118`), so that check comes too late to prevent it.
+
+Two designs prevent this: decode a stored Schema and compare its hash with the model's before building the graph, or store only the hash and use the model's Schema. This design takes the second, for these reasons:
+
+- **Nothing is lost.** A restore already refuses any schema whose hash differs from the model's (`osahr/snapshot_restore.py:117-118`), and the V1 migration already replaces the stored schema with the model's (`osahr/persistence.py:99`). A stored schema can therefore only ever be a copy of the model's.
+- **Less is parsed.** With the first design, the decoder would still parse and compile every stored invariant before it could compute the hash. With the second, no schema expression text is read from storage at all.
+- **The cost is small.** The decoder needs the model, `decode_snapshot(data, *, model)`, which is an interface change to `load_checkpoint`. Every caller already has the model at hand: the local grokcell surface passes `construction_model()` (`grokcell/grokcell/surface.py:53-56`), hosted restore receives `model` (`grokcell/grokcell/hosted_replay.py:155-162` (#34)), and `Runtime.from_snapshot` already requires it (`osahr/runtime.py:903-912`). The snapshot keeps `model_hash`, and the decoder also requires it to equal `model.hash`, as `restore_runtime` does (`osahr/snapshot_restore.py:37-38`), before decoding anything else.
 
 **Boundary**
 
@@ -139,14 +148,21 @@ None are reachable. The kernel imports no numpy (no `numpy` import anywhere unde
 
 ### 1.5 Callables and closures
 
-Exactly one callable is reachable from a snapshot: the compiled code object stored in `Expr._code` (`osahr/expr.py:129,138`), present in every `Rule` (hazard, guard, bounds), in `GraphCondition.guard`, in schema invariants and in template values. It cannot be data, and it does not need to be: `Expr` already marks `_code` and `_names` as non-canonical (`osahr/expr.py:129-130`), and its pickle form already rebuilds the object from source (`Expr.__reduce__` returns `(Expr, (self.source,))`, `osahr/expr.py:147-148`). The data format makes that explicit: an `Expr` is written as its `source` string, and decoding calls `Expr(source)`, which parses the string and passes it through the restricted AST validator before compiling it (`osahr/expr.py:132-141`, validator at `osahr/expr.py:102-123`).
+Exactly one callable is reachable from a snapshot: the compiled code object stored in `Expr._code` (`osahr/expr.py:129,138`), present in every `Rule` (hazard, guard, bounds), in `GraphCondition.guard`, in template values, in queued adaptation assignments and in schema invariants. Schema invariants are reachable but not stored; section 1.3 explains why. It cannot be data, and it does not need to be: `Expr` already marks `_code` and `_names` as non-canonical (`osahr/expr.py:129-130`), and its pickle form already rebuilds the object from source (`Expr.__reduce__` returns `(Expr, (self.source,))`, `osahr/expr.py:147-148`). The data format makes that explicit: an `Expr` is written as its `source` string, and decoding calls `Expr(source)`, which parses the string and passes it through the restricted AST validator before compiling it (`osahr/expr.py:132-141`, validator at `osahr/expr.py:102-123`).
 
 Nothing else callable is stored. The whitelisted helper functions, including the two lambdas `clip` and `softplus`, are module-level constants that expressions refer to by name (`osahr/expr.py:14-35`); the per-kind lambdas in `AttributeSpec.validate` are local to that method (`osahr/schema.py:43-50`); the callables that `composition`, `analysis` and the run loop accept are call arguments, never stored in state (`osahr/composition.py:72`, `osahr/analysis.py:142-143`, `osahr/runtime.py:809`).
 
-Rebuilding expressions from stored source means a stored checkpoint can introduce expression text that the model never contained, because rules in a snapshot can differ from the model's rules after meta-rewrites (`osahr/commit.py:351-382`). The expression validator then becomes the boundary for that text. It forbids dunder names, private attributes and non-whitelisted calls, but it allows `**` (`osahr/expr.py:59`), so a stored hazard such as `10 ** 10 ** 10` would stall the controller. Two controls address this:
+Rebuilding expressions from stored source raises a second question: can a stored checkpoint bring in expression text the model never contained? The expression validator forbids dunder names, private attributes and non-whitelisted calls, but it allows `**` (`osahr/expr.py:59`), so stored text such as `10 ** 10 ** 10` would stall the controller when it is evaluated. A snapshot reaches expressions by three paths, and each is handled differently:
 
-1. In the hosted path, the authenticator of section 3 is checked before decoding, so an attacker without the key cannot supply rule text at all.
-2. Rule provenance check (recommended for the first implementation, open question 1): after decoding, every rule in the snapshot must be derivable from the model. Either its hash equals a model rule's hash with only `enabled` changed, or it equals `template.instantiate(rule_id, bindings)` plus the `__osahr_template_id` marker that `process_meta` adds (`osahr/commit.py:365-372`, `osahr/meta.py:103-125`), again with only `enabled` changed. A rule that passes cannot carry expression text the model did not already contain.
+1. **Schema invariants.** Not stored at all; the schema comes from the model, as section 1.3 explains. This path is closed on the keyless path too.
+2. **Rules.** These appear in `RuntimeSnapshot.rules`, in the pending event's `occurrence.rule` (`osahr/runtime_state.py:52`), and in an event record's `cause["rule_after"]` (section 4). Constructing a `Rule` parses and compiles its expressions, but only reads their names (`osahr/pattern.py:204-255`); nothing is evaluated until the runtime computes hazards after restore. Rules must be stored, because meta-rewrites make the runtime's rules differ from the model's (`osahr/commit.py:351-382`). Before `decode` returns, every decoded `Rule` goes through a **rule provenance check** (recommended for the first implementation, open question 1). The rule must be derivable from the model in one of two ways, and the check compares hashes. A rule's hash covers its rule id, version, every expression source, its patterns, `meta` and `enabled` (`osahr/pattern.py:281-297`), so comparing hashes compares expression sources too.
+   - **A model rule.** Its hash equals the hash of the model rule with the same `rule_id`, or of that rule with `enabled` flipped by `dataclasses.replace`, as ENABLE and DISABLE do (`osahr/commit.py:374-379`).
+   - **A template instance.** `rule.meta["__osahr_template_id"]` names a template in `model.rule_templates` (`osahr/model.py:154`). The marker is added by `process_meta` (`osahr/commit.py:366-372`). The bindings are recovered from the rule itself: `instantiate` merges the resolved bindings into `meta` (`osahr/meta.py:118-119`), so they are `{name: rule.meta[name]}` for each name in the template's `parameter_map` (`osahr/meta.py:90-92`). The check then recomputes `template.instantiate(rule.rule_id, bindings)` (`osahr/meta.py:103-125`), adds the marker, optionally flips `enabled`, and requires an equal hash. `instantiate` changes only `rule_id`, `version` and `meta` and keeps every expression of the prototype (`osahr/meta.py:120-125`), so a rule that passes carries exactly the prototype's expression sources.
+
+   The pending event's rule must also equal, by hash, the rule of the same id in `snapshot.rules`.
+3. **Queued adaptations.** `ScheduledAdaptation.assignments` may hold Expr values (`osahr/runtime_state.py:27`, `osahr/pattern.py:153`). These are supplied by the caller through `Runtime.schedule_adaptation` (`osahr/runtime.py:254-260`) and are not derived from the model, so no provenance check is possible. They are evaluated only when the adaptation fires (`osahr/commit.py:305-311`), never during decode or restore. On the hosted path, they are covered by the authenticator. On the keyless path, they are trusted to the same degree as the file's writer (open question 1).
+
+Whatever the path, `decode` never evaluates an expression. A test enforces this (section 5.2).
 
 ### 1.6 Envelope
 
@@ -163,7 +179,9 @@ gzip(mtime=0) of:
 
 The new magic differs from both pickle magics (`osahr/persistence.py:23-24`), so the current `load_checkpoint` refuses a data checkpoint at `osahr/persistence.py:57-58` without unpickling it, and the new decoder refuses a pickle checkpoint at its first bytes. There is no in-file digest: the old in-file digest (`osahr/persistence.py:41-45,59-67`) only detected accidental corruption, because whoever rewrites the file can recompute it, and gzip's CRC-32 already detects accidental corruption.
 
-Decoder limits, applied in this order: a cap on compressed size, a cap on decompressed size enforced while streaming, so a small gzip that expands without bound is refused before JSON parsing; a nesting-depth cap checked before `json.loads`; then `json.loads` with an `object_pairs_hook` that refuses duplicate keys, a `parse_constant` that refuses `NaN` and `Infinity`, and a `parse_float` that refuses every JSON float literal (all floats are hex strings, so a bare JSON float is malformed by definition). Every failure raises one exception type, so callers cannot miss a case.
+Decoder limits, applied in this order: a cap on compressed size, a cap on decompressed size enforced while streaming, so a small gzip that expands without bound is refused before JSON parsing; a nesting-depth cap checked before `json.loads`; then `json.loads` with an `object_pairs_hook` that refuses duplicate keys, a `parse_constant` that refuses `NaN` and `Infinity`, and a `parse_float` that refuses every JSON float literal (all floats are hex strings, so a bare JSON float is malformed by definition). Next come the `model_hash` and `schema_hash` comparisons with the model (section 1.3), then the records, then the rule provenance check (section 1.5).
+
+Every failure raises one exception type, so callers cannot miss a case. That includes failures inside constructors called during decoding: `ExpressionError` from building an `Expr`, and the `RecursionError` and `MemoryError` that `ast.parse`, `compile` and the recursive AST validator can raise on very long or very deeply nested source (`osahr/expr.py:102-123,132-141`). The decoder also caps the length of every expression source string before constructing an `Expr` (open question 4), so these errors are a second line of defence, not the main one.
 
 ## 2. Versioning, schema id and migration
 
@@ -184,15 +202,15 @@ When a future encoding is introduced, the previous decoder is kept as a pure fun
 **Local stores.** Pickled checkpoints exist where the kernel has been used locally: files written by `save_checkpoint`, including the local grokcell store, which writes and reads kernel checkpoints through these functions (`grokcell/grokcell/snapshot.py:257,324-328`). They are migrated by a one-time offline tool, for example `python -m osahr.migrate_checkpoint IN OUT`, with these properties:
 
 - **Trusted input only.** The operator runs it on files they produced themselves, in a disposable environment with no credentials. The tool's help text and the error message that sends users to it say plainly that it executes the file.
-- **Reuses the existing loader.** It loads with the current `load_checkpoint`, including the V1 path that requires `legacy_model` and `legacy_config` (`osahr/persistence.py:71-118`), so V1 files migrate exactly as they do today (as audit-only, `osahr/persistence.py:95-98`).
+- **Reuses the existing loader.** It loads with `osahr.legacy_pickle.load_pickled_checkpoint`, the current `load_checkpoint` moved unchanged into the separate module `osahr/legacy_pickle.py` (section 2.3). The tool is that module's only importer. This includes the V1 path that requires `legacy_model` and `legacy_config` (`osahr/persistence.py:71-118`), so V1 files migrate exactly as they do today (as audit-only, `osahr/persistence.py:95-98`).
 - **Verifies before writing.** It encodes, decodes the result again, and requires equal canonical JSON, an equal recomputed `integrity_hash`, equal `graph.epoch`, and an equal `state_hash` from `Runtime.from_snapshot` on both copies. Only then does it write the output, to a new path; it never overwrites its input.
 
 The local grokcell loader, on finding a pickle magic, refuses with a message that names the tool. It never falls back to unpickling.
 
 ### 2.3 When pickle loading is removed
 
-- **Release N** (the implementation): `save_checkpoint` writes only the data format. `load_checkpoint` reads only the data format and refuses pickle magics. Pickle loading moves to a separate module that only the migration tool imports. The repository's V1 fixture (`tests/fixtures/genuine_v1_clock.osahr.gz.b64`, used by `tests/test_integrity_regressions.py:470-500`) is converted once with the tool, and the converted file is committed beside it.
-- **Release N+1**, one minor release later, or sooner once the local grokcell stores in use have been migrated: the legacy module, the tool's pickle path and the pickle fixture test are deleted. After that, nothing in the package can unpickle.
+- **Release N** (the implementation): `save_checkpoint` writes only the data format. `load_checkpoint` reads only the data format and refuses pickle magics. Pickle loading moves, unchanged, into `osahr/legacy_pickle.py` as `load_pickled_checkpoint`, which only the migration tool imports (section 2.2). The repository's V1 fixture (`tests/fixtures/genuine_v1_clock.osahr.gz.b64`, used by `tests/test_integrity_regressions.py:470-500`) is converted once with the tool, and the converted file is committed beside it.
+- **Release N+1**, one minor release later, or sooner once the local grokcell stores in use have been migrated: `osahr/legacy_pickle.py`, the tool's pickle path and the pickle fixture test are deleted. After that, nothing in the package can unpickle.
 
 ## 3. Integrity
 
@@ -215,7 +233,10 @@ The order matters too: in #34, the initial checkpoint is unpickled (`grokcell/gr
 - **T2. Forged but well-formed state.** The same actor writes a valid data checkpoint with altered fields that the replay cross-check does not cover: random-stream states, chosen to steer future draws; injected external, adaptation or meta queue entries; a forged pending event; altered output events; a changed graph epoch. It decodes, passes `restore_runtime` (which checks only self-consistency), and matches the admitted state hash. **Not closed by data-only. Closed by an authenticator whose key the database writer does not hold.**
 - **T3. Substitution.** An actor who can write only the database points a row at another valid object, from another revision of the same cell or another kind of object. **Closed by binding the authenticator to the context** (cell id, revision, object kind, previous manifest hash), so a valid object is valid only in its own place.
 - **T4. Rollback.** A database writer resets the head row to an older revision whose objects all carry valid authenticators. **Not closed by an authenticator alone.** It needs a monotonic witness outside the database, for example an append-only log, a check of the object store's version listing, or a counter held by the controller. This document names it as residual risk (open question 3).
-- **T5. Resource exhaustion.** Oversized, deeply nested or decompression-bomb input, or a stored expression such as `10 ** 10 ** 10` (section 1.5). **Closed by the size and depth limits of section 1.6 for parsing**, and by the authenticator plus the rule provenance check for expressions.
+- **T5. Resource exhaustion.** Oversized, deeply nested or decompression-bomb input, or a stored expression such as `10 ** 10 ** 10` (section 1.5). **Parsing is closed by the size, depth and expression-length limits of section 1.6.** Stored expressions arrive by three paths, each closed differently (section 1.5):
+  - **Schema invariants:** closed on every path, keyless included, because the schema is taken from the model and is never decoded from storage.
+  - **Rules:** closed on every path by the rule provenance check, which runs before anything can evaluate them, and in the hosted path also by the authenticator.
+  - **Queued adaptation expressions:** caller-supplied and not derivable from the model. They are closed by the authenticator in the hosted path. On the keyless path they remain trusted to the same degree as the file's writer (open question 1).
 - **T6. Controller compromise.** Out of scope: the controller holds the key.
 
 ### 3.3 Options
@@ -231,12 +252,14 @@ The order matters too: in #34, the initial checkpoint is unpickled (`grokcell/gr
 
 Use the data-only format everywhere, and in the hosted path add HMAC-SHA256 over each manifest:
 
-- **Key.** The key is held only by the controller role, in the deployment's secret store. The API role and the database role cannot read it. The envelope carries a key id so keys can be rotated: old keys stay available for verification only until every object signed with them has been re-signed or retired.
-- **What is signed.** The canonical JSON of the manifest. A manifest already carries the SHA-256 of its checkpoint and event segment and the previous manifest's hash (`grokcell/grokcell/hosted_replay.py:83-102` (#34)), so one tag per admission authenticates the whole chain. The signed bytes also include a domain string (for example `"grokcell-manifest-mac-v1"`) and the cell id, revision and kind, which closes T3.
+- **Key.** The key is held only by the controller role, in the deployment's secret store. The API role and the database role cannot read it. A key id is recorded with every tag so keys can be rotated: old keys stay available for verification only until every manifest signed with them has been re-signed or retired.
+- **What is signed: exact bytes.** The tag is `HMAC-SHA256(key, domain || 0x00 || manifest_bytes)`, with a fixed domain string such as `"grokcell-manifest-mac-v1"`. `manifest_bytes` are the exact bytes of the manifest object as written to the object store: the output of `root_manifest_bytes` or `admission_manifest_bytes` at commit (`grokcell/grokcell/hosted_replay.py:131-137,326-338` (#34)). These are byte-identical to the bytes #34 rebuilds from the row fields on restore and compares with the stored object (`grokcell/grokcell/hosted_replay.py:193-205,393-396` (#34)). The tag is never computed over a re-serialisation of a parsed JSON object, because two encoders can serialise one parsed value differently, and then the bytes that were verified would not be the bytes that were used.
+- **Binding.** The manifest bytes already contain what binds them to their place: the kind (`grokcell-cell-root` or `grokcell-admission`), the cell id, and for admissions the revision and the previous manifest's hash (`grokcell/grokcell/hosted_replay.py:73-80,89-102` (#34)). They also carry the SHA-256 of the checkpoint and the event segment, so one tag per admission authenticates the whole chain and closes T3.
+- **Where the tag lives.** The tag and its key id are kept outside the manifest JSON. The recommended place is two new columns in the row that refers to the manifest (the head row for the root manifest, the segment row for each admission). A database writer can overwrite those columns but cannot compute a valid tag. The alternative is a fixed binary header in front of the manifest bytes in the object: a magic, a key-id length and the key id, and the 32-byte tag. Putting the tag inside the JSON is ruled out: the signed bytes would then have to be the JSON without the tag, which means parsing and re-serialising before verifying, exactly what the previous point forbids.
 - **Verification order on restore:**
-  1. Read the database row.
-  2. Read the manifest object with a size cap and verify its tag in constant time (`hmac.compare_digest`).
-  3. Require every row field to equal the signed manifest's field. From then on the row is an index, not an authority.
+  1. Read the database row, including the tag and key id.
+  2. Read the manifest object with a size cap. Look up the key by key id, refusing an unknown id. Compute the HMAC over the exact bytes read and compare it with the tag in constant time (`hmac.compare_digest`). The same check can equally be made on the bytes rebuilt from the row, because #34 already requires the two to be identical.
+  3. Require every row field to equal the corresponding field of the verified manifest. The verified manifest bytes are parsed for this only after the tag has passed. From then on the row is an index, not an authority.
   4. Read the checkpoint and event objects with size caps, and require their SHA-256 to equal the values in the signed manifest.
   5. Decode them with the data-only decoder.
   6. Run `restore_runtime` and the replay checks as today.
@@ -276,14 +299,14 @@ The existing audit export, `canonical_json(list(records))` (`osahr/persistence.p
 - **For each snapshot `s`, assert:**
   1. `canonical_json(decode(encode(s))) == canonical_json(s)`.
   2. The recomputed `integrity_hash` is equal, and so are `graph.epoch` and the id allocator counter.
-  3. `encode(decode(encode(s))) == encode(s)` byte for byte (determinism).
+  3. `encode(decode(encode(s), model=m)) == encode(s)` byte for byte on the uncompressed bytes (determinism, section 1.1). Separately, two `gzip.compress` calls with the fixed settings give identical output within one test run.
   4. Continuation equivalence: `Runtime.from_snapshot` on `s` and on the decoded copy, run both for a fixed number of steps, and compare `state_hash` after every step and the audit export of the two event logs. This also catches any hidden dependence on dict order.
 - **Event segments.** For the event logs of the same runs: the audit export of `decode(encode(records))` equals the audit export of `records`; `Runtime.replay_deltas` over the decoded records reaches the same `state_hash`; and meta-rule records come back with `cause["rule_after"]` as a `Rule` whose hash is unchanged.
 - **Migration.** The converted V1 fixture decodes to the same values that the pickle path gives today, which `tests/test_integrity_regressions.py:470-500` asserts field by field.
 
 ### 5.2 Refusals
 
-Each case is refused with the decoder's single error type, and a canary proves that no code ran: `pickle.loads`, `pickle.Unpickler` and `builtins.__import__` are monkeypatched to raise or record for the whole test.
+Each case is refused with the decoder's single error type, and canaries prove that nothing ran. `pickle.loads`, `pickle.Unpickler` and `builtins.__import__` are monkeypatched to raise or record for the whole test. `Expr.evaluate` is monkeypatched to raise for the duration of every `decode` call, in these tests and in the round-trip tests of section 5.1, so "decode never evaluates an expression" is checked on every input.
 
 - One flipped byte inside the gzip stream; one changed JSON value with the gzip rebuilt.
 - An unknown tag where V is expected, for example `["dataclass", "os.system", []]` or `["enum", ...]`.
@@ -291,19 +314,28 @@ Each case is refused with the decoder's single error type, and a canary proves t
 - An unknown, missing or duplicate key in a record.
 - An enum value outside its class; `["inf"]` in a field that does not allow it.
 - Non-canonical numbers (`["int", "01"]`, `["int", "+1"]`, a hex float that does not re-encode identically) and a bare JSON float literal, `NaN` or `Infinity`.
+- `["float", "inf"]`, `["float", "-inf"]` and `["float", "nan"]`. `float.fromhex` accepts all three, and `float.hex` gives the same string back, so only the explicit finiteness test of section 1.2 refuses them.
+- On the keyless path, with no authenticator, a crafted schema invariant such as `10 ** 10 ** 10`, in two forms:
+  1. A `schema` record added to the Hypergraph record: refused as an unknown key.
+  2. A `schema_hash` that differs from the model's: refused before any vertex is built.
+
+  In both forms the `Expr.evaluate` canary must not fire, and the test runs under a short time limit.
+- On the keyless path, a rule whose hazard is replaced by `10 ** 10 ** 10`, with its record otherwise valid: refused by the rule provenance check before `decode` returns, with the `Expr.evaluate` canary silent. Also refused: a template-instance rule whose `meta` bindings are changed, and a pending event whose rule differs from `snapshot.rules`.
+- A `model_hash` that differs from the model's: refused before any record is decoded.
+- An expression source longer than the cap, and a deeply nested one (for example 100,000 opening parentheses) under the cap: refused with the decoder's error type, not a `RecursionError` or `MemoryError`.
 - Unsorted mapping keys; duplicate set items.
 - A pickle payload carrying a `__reduce__` gadget that would create a sentinel file, placed inside the data magic: refused, sentinel not created.
 - A V1 or V2 pickle file given to the new `load_checkpoint`: refused, the message names the migration tool, and the file is not unpickled.
 - An over-limit decompressed size from a small gzip input: refused before JSON parsing.
 - Nesting deeper than the cap.
 - A `match_id`, pending-event `integrity_hash` or snapshot `integrity_hash` that does not match its recomputation.
-- A rule that fails the provenance check, such as a hazard text not present in the model, if open question 1 is accepted.
 
 Hosted layer:
 
 - An object changed and its database digest updated to match: refused at the manifest tag.
 - A valid manifest from another revision or another cell placed in the row: refused at the binding.
 - An unknown key id; a truncated tag.
+- A manifest object whose bytes parse to the same JSON value as the signed manifest but differ in whitespace or key order: refused, because the tag is checked over the exact bytes.
 - A test that runs a complete restore and commit cycle with `pickle` patched to raise, and asserts that the hosted module does not import `pickle`.
 
 ### 5.3 Fuzzing
@@ -320,7 +352,7 @@ Estimates are for one engineer who knows the kernel.
 | Step | Work | Estimate |
 |---|---|---|
 | 1 | V-grammar codec as the strict inverse of `canonicalize`, with limits and the single error type. Tighten `validate_state_value` to the V set (section 1.2). | 1.5 days |
-| 2 | Record codecs for every type in section 1.3, decoding through constructors. The data envelope. `save_checkpoint` and `load_checkpoint` switched to the data format, with pickle loading moved to a legacy module. | 3 days |
+| 2 | Record codecs for every type in section 1.3, decoding through constructors, with the schema taken from the model after the `model_hash` and `schema_hash` checks. The data envelope. `save_checkpoint` and `load_checkpoint` switched to the data format, with `load_checkpoint` gaining the required `model` argument. Pickle loading moved to `osahr/legacy_pickle.py`. | 3 days |
 | 3 | Event-segment codec (section 4), reusing step 2. | 1 day |
 | 4 | Round-trip corpus, refusal tests and fuzz harness (section 5, kernel parts). | 2 days |
 | 5 | Rule provenance check, if open question 1 is accepted. | 0.5 day |
@@ -342,7 +374,10 @@ Steps 2 and 3 can proceed in parallel once the kernel codec's interface is fixed
 
 ## Open questions
 
-1. **Rule provenance.** Should the provenance check of section 1.5 be mandatory in the first implementation, or follow later? It removes the only path by which a stored checkpoint can introduce expression text. Its cost is that a checkpoint can be restored only against the model, or a model with the same rules and templates, that produced it. `restore_runtime` already requires the same model hash (`osahr/snapshot_restore.py:37-38`), so the practical cost appears small.
+1. **Rule provenance and queued adaptations.** Should the rule provenance check of section 1.5 be mandatory in the first implementation, or follow later?
+   - **What it does and costs.** It closes the rule path by which a stored checkpoint can introduce expression text; the schema path is closed by design either way. Its cost is that a checkpoint can be restored only against the model, or a model with the same rules and templates, that produced it. `restore_runtime` already requires the same model hash (`osahr/snapshot_restore.py:37-38`), so the practical cost appears small.
+   - **What remains open.** The third path, Expr values in queued adaptations, stays open on the keyless path either way, because those expressions come from the caller, not the model. Decide whether to accept that, since keyless files are local and trusted to the same degree as their writer, or to restrict it.
+   - **Ways to restrict it.** One option is to refuse Expr-valued queued assignments in keyless decodes. Another is to bound the expression evaluator itself, for example by limiting the size of `**` operands. That second option is a kernel change beyond this design.
 2. **Key custody.** Which secret store holds the controller's HMAC key, and how rotation is run. This is a deployment decision. The design needs only that the API and database roles cannot read the key.
 3. **Rollback witness.** Which monotonic witness, if any, closes T4: an append-only log, an object-store version listing check, or a controller-held counter. Until one is chosen, rollback by a database writer to an older valid revision remains possible and should be listed as accepted risk.
-4. **Size limits.** Default caps for compressed size, decompressed size and nesting depth. They should be set from the largest snapshots in the test corpus with a generous margin, and be configurable per caller.
+4. **Size limits.** Default caps for compressed size, decompressed size, JSON nesting depth, and the length of each expression source string. They should be set from the largest snapshots and longest expressions in the test corpus with a generous margin, and be configurable per caller. The expression-length cap is checked before `Expr(source)` is called, so that `ast.parse`, `compile` and the recursive validator (`osahr/expr.py:102-123,132-141`) never see oversized input. A nesting check on the source, such as a maximum bracket depth, may be needed in addition, because a short string can still nest deeply.
