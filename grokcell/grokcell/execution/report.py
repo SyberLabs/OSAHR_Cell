@@ -76,11 +76,19 @@ def render_static_export(runs: list[dict]) -> str:
         "repair": ("Component repair", "Recorded fixture workflow for a bounded component repair."),
         "dependency": ("Dependency assessment", "Recorded fixture workflow for a data-only dependency assessment."),
     }
-    sections = []
+    # The page states that offline repair compares fixture bytes and does not
+    # execute candidate Python. Only the verification mode that statement is true
+    # for is eligible; an isolated (executing) or unrecorded mode is refused.
+    eligible_modes = {"repair": "offline", "dependency": "data_only"}
     for run in runs:
         name = run.get("workflow")
         if name not in labels:
             raise ValueError("static export contains an unsupported workflow")
+        if run["audit"].get("verification_mode") != eligible_modes[name]:
+            raise ValueError("static export requires recorded offline fixture verification")
+    sections = []
+    for run in runs:
+        name = run.get("workflow")
         title, description = labels[name]
         audit = run["audit"]
         rows = []
@@ -116,8 +124,10 @@ def render_static_export(runs: list[dict]) -> str:
 def write_static_export(directory: Path, runs: list[dict]):
     """Create a small allowlisted Pages upload directory; never copy run files."""
     directory = Path(directory)
+    # Validate (render) before creating anything, so a refused run leaves no folder.
+    page = render_static_export(runs)
     directory.mkdir(parents=True, exist_ok=False)
-    (directory / "index.html").write_text(render_static_export(runs), encoding="utf-8")
+    (directory / "index.html").write_text(page, encoding="utf-8")
     (directory / "_headers").write_text(
         "/*\n"
         "  X-Content-Type-Options: nosniff\n"

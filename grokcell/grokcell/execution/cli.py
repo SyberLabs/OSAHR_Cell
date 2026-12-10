@@ -95,6 +95,11 @@ def _child(name, state, mode, *, resume=False):
 
 
 def demo(output, mode="offline", static_export=None):
+    # The static export is labeled as recorded fixture-byte evidence. An isolated
+    # run executes candidate Python, so refuse the combination before any output
+    # is created or either workflow runs.
+    if static_export is not None and mode != "offline":
+        raise ExecutionBlocked("static export requires --mode offline")
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
     runs = []

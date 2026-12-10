@@ -5,6 +5,7 @@ The journal supports same-process replay, not restart or power-loss durability.
 """
 from __future__ import annotations
 
+import copy
 import math
 import threading
 import time
@@ -62,11 +63,22 @@ class PreviewRuntime:
         """DurableRuntime overrides the transition hook; preview stays in memory."""
 
     def _record_reply(self, reply: Reply) -> None:
-        if type(reply) is Reply and reply.metadata is not None and self._pending_step:
-            metadata = reply.metadata.value()
-            self._journal[self._pending_step]["provider"] = metadata
-            if type(metadata) is dict and metadata.get("limits_breached") is True:
-                self._breach = True
+        if type(reply) is not Reply or not self._pending_step:
+            return
+        with self._lock:
+            row = self._journal[self._pending_step]
+            if reply.metadata is not None:
+                metadata = reply.metadata.value()
+                row["provider"] = metadata
+                if type(metadata) is dict and metadata.get("limits_breached") is True:
+                    self._breach = True
+            # Commit the known charge before the reply is validated, so a reply
+            # later refused (candidate size, decision shape) still settles at its
+            # observed cost and any overage still breaches the run bound.
+            if reply.actual_microusd is not None:
+                row["actual"] = reply.actual_microusd
+                if reply.actual_microusd > row["reserved"]:
+                    self._breach = True
 
     def _guard(self, effect: str, *, count: bool = False, allow_paused: bool = False):
         if self._faulted:
@@ -86,9 +98,12 @@ class PreviewRuntime:
         if self._breach:
             raise ExecutionBlocked("accounting bound breached")
         if count:
-            if self._steps >= self._limits.max_steps:
-                raise ExecutionBlocked("step limit")
-            self._steps += 1
+            self._count_step()
+
+    def _count_step(self) -> None:
+        if self._steps >= self._limits.max_steps:
+            raise ExecutionBlocked("step limit")
+        self._steps += 1
 
     def _liability(self) -> int:
         return sum(row["actual"] if row["actual"] is not None else row["reserved"]
@@ -111,7 +126,10 @@ class PreviewRuntime:
             integer(reserve)
         key = digest([1, effect, binding, reserve])
         with self._lock:
-            self._guard(effect, count=True)
+            # Every guard except the step allowance applies to replay too. Only a
+            # new operation is charged a step, so replaying committed steps can
+            # never use up the allowance the unfinished operations need.
+            self._guard(effect)
             prior = self._journal.get(step)
             if prior:
                 if prior["binding"] != key:
@@ -120,6 +138,7 @@ class PreviewRuntime:
                     raise OutcomeUnknown("unresolved step; never resend automatically")
                 self._checkpoint("replay")
                 return prior["result"]
+            self._count_step()
             if self._active:
                 raise ExecutionBlocked("one operation in flight per preview run")
             if fresh_revision is not None and fresh_revision != self._revision:
@@ -360,5 +379,9 @@ class PreviewRuntime:
                     "model_mismatch_steps": [
                         name for name, row in sorted(self._journal.items(), key=lambda item: item[1].get("ordinal", 0))
                         if type(row.get("provider")) is dict and row["provider"].get("model_mismatch") is True],
-                    "journal": [{"step": name, **{k: v for k, v in row.items() if k != "result"}}
-                                for name, row in sorted(self._journal.items(), key=lambda item: item[1].get("ordinal", 0))]}
+                    # Detached copy: editing a returned audit (for example nested
+                    # provider metadata) never changes the live journal or a later
+                    # checkpoint.
+                    "journal": copy.deepcopy(
+                        [{"step": name, **{k: v for k, v in row.items() if k != "result"}}
+                         for name, row in sorted(self._journal.items(), key=lambda item: item[1].get("ordinal", 0))])}

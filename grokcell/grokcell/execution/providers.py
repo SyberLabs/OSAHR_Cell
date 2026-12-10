@@ -194,12 +194,28 @@ def post(config: ProviderConfig, payload: dict) -> tuple[dict, str | None, int]:
     return result["response"], result["request_id"], result["elapsed_ms"]
 
 
+def _recordable(value) -> bool:
+    """A bounded provider string that can be stored as UTF-8 JSON metadata.
+
+    An escaped JSON string can decode to an unpaired surrogate, which passes a
+    length check but cannot be encoded; recording it would make the metadata
+    snapshot fail before the observed usage reaches the runtime.
+    """
+    if type(value) is not str or len(value) > 512:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _metadata(config, result, request_id, elapsed):
     # An unexpected model identity is refused, but only after usage is parsed,
     # so the observed charge and any overage are still recorded on the run.
     returned_model = result.get("model")
     model_mismatch = returned_model not in config.expected_models
-    if type(returned_model) is not str or len(returned_model) > 512:
+    if not _recordable(returned_model):
         returned_model = None
     if request_id is None:
         request_id = result.get("id")
@@ -209,6 +225,8 @@ def _metadata(config, result, request_id, elapsed):
         try:
             text(request_id)
         except ValueError:
+            request_id = None
+        if not _recordable(request_id):
             request_id = None
     usage = result.get("usage")
     if usage is None:
@@ -224,7 +242,7 @@ def _metadata(config, result, request_id, elapsed):
     violation = ((inputs is not None and inputs > config.max_input_tokens)
                  or (outputs is not None and outputs > config.max_output_tokens))
     revision = result.get("system_fingerprint") or result.get("model_revision")
-    if type(revision) is not str or len(revision) > 512:
+    if not _recordable(revision):
         revision = None
     metadata = {"provider": config.provider, "requested_model": config.model,
                 "returned_model": returned_model, "model_mismatch": model_mismatch,

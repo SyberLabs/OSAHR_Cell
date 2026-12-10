@@ -574,3 +574,71 @@ def test_transport_deadline_kills_controlled_child_without_network(monkeypatch):
         post(replace(config(), timeout_seconds=1), {"state": "public test"})
     assert time.monotonic() - started < 10
     assert len(children) == 1 and children[0].poll() is not None
+
+
+# OSAHR_Cell#29 outside review (2026-12-09), finding 1: an escaped JSON string can
+# decode to an unpaired surrogate. It must be recorded as null, not stop the
+# observed usage from reaching the runtime.
+LONE_SURROGATE = json.loads('"\\ud800"')
+SURROGATE_FIELDS = ["id", "system_fingerprint", "model"]
+
+
+@pytest.mark.parametrize("field", SURROGATE_FIELDS)
+def test_unencodable_provider_string_still_records_usage(field):
+    body = response()
+    body["usage"] = {"input_tokens": 10_000, "output_tokens": 0}
+    body[field] = LONE_SURROGATE
+    adapter = JevAdapter(replace(config(), max_charge_microusd=42),
+                         transport=lambda *a: (body, None, 1))
+    if field == "model":
+        with pytest.raises(ObservedReplyError, match="model identity") as raised:
+            adapter.choose(OBSERVATION, OFFERS)
+        actual, metadata = raised.value.actual_microusd, raised.value.metadata.value()
+        assert metadata["model_mismatch"] is True
+    else:
+        reply = adapter.choose(OBSERVATION, OFFERS)
+        actual, metadata = reply.actual_microusd, reply.metadata.value()
+    assert actual == 420
+    assert metadata["request_id"] is None
+    assert metadata["serving_revision"] is None
+    assert metadata["returned_model"] == (None if field == "model" else "jev-1.13.0")
+    assert metadata["limits_breached"] is True
+
+
+@pytest.mark.skipif(os.name != "posix", reason="durable execution requires POSIX local storage")
+@pytest.mark.parametrize("field", SURROGATE_FIELDS)
+def test_unencodable_provider_string_overage_survives_reopen(tmp_path, field):
+    from grokcell.execution.checking import DependencyVerifier
+    from grokcell.execution.durable import DurableRuntime
+    from grokcell.execution.records import Limits, Permission
+    from grokcell.execution.workflows import DEPENDENCY_OBSERVATION, workflow_identity
+    from grokcell.execution.runtime import ExecutionBlocked
+
+    body = response()
+    body["usage"] = {"input_tokens": 10_000, "output_tokens": 0}
+    body[field] = LONE_SURROGATE
+    options = dict(
+        state_dir=tmp_path, run_id="provider-unencodable-" + field,
+        workflow_id=workflow_identity("dependency"),
+        permission=Permission("test", "operator", ("read", "decide", "generate", "yield"), 2_000_000_000),
+        dependencies=DEPENDENCY_OBSERVATION, limits=Limits(max_seconds=60),
+        chooser=JevAdapter(replace(config(), max_charge_microusd=42),
+                           transport=lambda *a: (body, None, 1)),
+        workers={}, verifier=DependencyVerifier(DEPENDENCY_OBSERVATION), allow_live=True)
+    with DurableRuntime(**options) as runtime:
+        observation = runtime.read("read", DEPENDENCY_OBSERVATION)
+        with pytest.raises((ExecutionBlocked, ObservedReplyError)):
+            runtime.decide("decision", observation, OFFERS)
+    with DurableRuntime(**options) as runtime:
+        audit = runtime.audit()
+        assert audit["liability_microusd"] == 420
+        assert audit["bound_breached"] is True
+        row = next(row for row in audit["journal"] if row["step"] == "decision")
+        assert row["actual"] == 420
+        assert row["provider"]["limits_breached"] is True
+        if field == "id":
+            assert row["provider"]["request_id"] is None
+        if field == "model":
+            assert row["provider"]["returned_model"] is None
+            assert row["provider"]["model_mismatch"] is True
+        assert row["provider"]["serving_revision"] is None

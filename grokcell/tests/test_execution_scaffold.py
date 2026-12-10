@@ -351,3 +351,96 @@ def test_wrong_candidate_cannot_use_edited_passing_evidence():
     forged = replace(evidence, checks=(CheckResult("expected_bytes", "pass"),))
     with pytest.raises(ExecutionBlocked, match="not issued"):
         runtime.admit("admit", candidate, forged)
+
+
+# OSAHR_Cell#29 outside review (2026-12-09), findings 1 to 3, same-object preview runtime.
+
+class _ChargedWorker:
+    """Offline worker whose billable reply is refused by runtime validation."""
+    id = "charged-worker-v1"
+    mode = "offline"
+    reservation_microusd = 50
+
+    def __init__(self, content, actual):
+        self.content, self.actual = content, actual
+
+    def propose(self, request):
+        return Reply(self.content, self.actual)
+
+
+def test_refused_oversized_candidate_keeps_its_observed_charge_and_breach():
+    runtime, _ = make_runtime(worker=_ChargedWorker(b"x" * 65, 80), limits=Limits(max_bytes=64))
+    observation, decision = prepared(runtime)
+    with pytest.raises(ExecutionBlocked, match="candidate byte limit"):
+        runtime.call("proposal", observation, decision, JsonSnapshot.capture({}),
+                     artifact_type="python_component")
+    audit = runtime.audit()
+    row = next(item for item in audit["journal"] if item["step"] == "proposal")
+    assert row["status"] == "outcome_unknown"
+    assert row["actual"] == 80
+    assert audit["liability_microusd"] == 80
+    assert audit["bound_breached"] is True
+
+
+def test_refused_decision_keeps_its_observed_charge_and_breach():
+    class ChargedChooser:
+        id = "charged-chooser-v1"
+        mode = "offline"
+        reservation_microusd = 10
+
+        def choose(self, observation, offers):
+            return Reply("not-an-offer", 30)
+
+    runtime, _ = make_runtime(chooser=ChargedChooser())
+    observation = runtime.read("input", JsonSnapshot.capture({"failure": "wrong sum"}))
+    with pytest.raises(ExecutionBlocked, match="outside permitted offers"):
+        runtime.decide("route", observation, (ActionOffer("repair", "generate", "add"),))
+    audit = runtime.audit()
+    row = next(item for item in audit["journal"] if item["step"] == "route")
+    assert row["actual"] == 30
+    assert audit["liability_microusd"] == 30
+    assert audit["bound_breached"] is True
+
+
+def test_editing_a_returned_audit_does_not_change_the_live_journal():
+    class MetadataChooser:
+        id = "metadata-chooser-v1"
+        mode = "offline"
+
+        def choose(self, observation, offers):
+            return Reply("repair", 0, JsonSnapshot.capture(
+                {"model_mismatch": False, "request_id": "visible"}))
+
+    runtime, _ = make_runtime(chooser=MetadataChooser())
+    prepared(runtime)
+    first = runtime.audit()
+    route = next(item for item in first["journal"] if item["step"] == "route")
+    route["provider"]["model_mismatch"] = True
+    route["provider"]["request_id"] = "redacted"
+    second = runtime.audit()
+    assert second["model_mismatch_steps"] == []
+    route = next(item for item in second["journal"] if item["step"] == "route")
+    assert route["provider"] == {"model_mismatch": False, "request_id": "visible"}
+
+
+def test_replay_at_the_exact_step_limit_does_not_use_steps():
+    runtime, _ = make_runtime(limits=Limits(max_steps=5))
+    first = repair_workflow(runtime)
+    assert runtime.audit()["steps"] == 5
+    assert repair_workflow(runtime) == first
+    assert runtime.audit()["steps"] == 5
+    assert runtime.audit()["revision"] == 1
+
+
+def test_replay_leaves_exactly_enough_steps_to_check_and_admit():
+    runtime, _ = make_runtime(limits=Limits(max_steps=5))
+    observation = runtime.read("input", JsonSnapshot.capture({
+        "component": "add", "public_failure": "add(2, 3) returned -1"}))
+    decision = runtime.decide("route", observation, (
+        ActionOffer("repair", "generate", "add"), ActionOffer("stop", "yield", "review")))
+    runtime.call("proposal", observation, decision, JsonSnapshot.capture({"task": "repair add"}),
+                 artifact_type="python_component")
+    accepted = repair_workflow(runtime)
+    assert accepted.revision == 1
+    audit = runtime.audit()
+    assert audit["steps"] == 5 and audit["calls"] == 2

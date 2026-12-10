@@ -439,3 +439,80 @@ def test_completed_yield_checkpoint_is_already_paused(tmp_path):
             restored.read("next", JsonSnapshot.capture({"next": True}))
         restored.resume()
         restored.read("next", JsonSnapshot.capture({"next": True}))
+
+
+# OSAHR_Cell#29 outside review (2026-12-09), findings 1 to 3, checked after reopening durable state.
+
+class _ChargedWorker(FixtureWorker):
+    """Offline worker whose billable reply is refused by the candidate byte limit."""
+
+    def propose(self, request):
+        return runtime_module.Reply(self.content, 80)
+
+
+class _MetadataChooser(FixtureChooser):
+    def choose(self, observation, offers):
+        return runtime_module.Reply(self.choice, 0, JsonSnapshot.capture(
+            {"model_mismatch": False, "request_id": "visible"}))
+
+
+def test_refused_candidate_charge_and_breach_survive_reopen(tmp_path):
+    options = dict(workers={"generate": _ChargedWorker(b"x" * 65)},
+                   limits=Limits(max_seconds=600, max_bytes=64))
+    with open_run(tmp_path, **options) as runtime:
+        obs, choice = prepare(runtime)
+        with pytest.raises(ExecutionBlocked, match="candidate byte limit"):
+            runtime.call("proposal", obs, choice, JsonSnapshot.capture({}),
+                         artifact_type="python_component", reserve_microusd=50)
+    with open_run(tmp_path, **options) as runtime:
+        audit = runtime.audit()
+        row = next(item for item in audit["journal"] if item["step"] == "proposal")
+        assert row["status"] == "outcome_unknown"
+        assert row["actual"] == 80
+        assert audit["liability_microusd"] == 80
+        assert audit["bound_breached"] is True
+
+
+def test_edited_audit_is_not_seen_by_later_audits_or_checkpoints(tmp_path):
+    options = dict(chooser=_MetadataChooser("repair"))
+    with open_run(tmp_path, **options) as runtime:
+        prepare(runtime)
+        route = next(item for item in runtime.audit()["journal"] if item["step"] == "route")
+        route["provider"]["model_mismatch"] = True
+        route["provider"]["request_id"] = "redacted"
+        assert runtime.audit()["model_mismatch_steps"] == []
+        # A later operation writes a new checkpoint; the edit must not be in it.
+        runtime.read("after", JsonSnapshot.capture({"after": True}))
+    with open_run(tmp_path, **options) as runtime:
+        audit = runtime.audit()
+        assert audit["model_mismatch_steps"] == []
+        route = next(item for item in audit["journal"] if item["step"] == "route")
+        assert route["provider"] == {"model_mismatch": False, "request_id": "visible"}
+
+
+def test_reopened_replay_at_the_exact_step_limit(tmp_path):
+    limits = Limits(max_seconds=600, max_steps=5)
+    with open_run(tmp_path, limits=limits) as runtime:
+        first = repair_workflow(runtime)
+        assert runtime.audit()["steps"] == 5
+    with open_run(tmp_path, limits=limits) as runtime:
+        assert repair_workflow(runtime) == first
+        audit = runtime.audit()
+        assert audit["steps"] == 5 and audit["calls"] == 2 and audit["revision"] == 1
+
+
+def test_restart_after_committed_proposal_has_exactly_enough_steps_to_check_and_admit(tmp_path):
+    limits = Limits(max_seconds=600, max_steps=5)
+    with open_run(tmp_path, limits=limits) as runtime:
+        observation = runtime.read("input", JsonSnapshot.capture({
+            "component": "add", "public_failure": "add(2, 3) returned -1"}))
+        decision = runtime.decide("route", observation, (
+            ActionOffer("repair", "generate", "add"), ActionOffer("stop", "yield", "review")))
+        runtime.call("proposal", observation, decision, JsonSnapshot.capture({"task": "repair add"}),
+                     artifact_type="python_component")
+        assert runtime.audit()["steps"] == 3
+    with open_run(tmp_path, limits=limits) as runtime:
+        accepted = repair_workflow(runtime)
+        assert accepted.revision == 1
+        audit = runtime.audit()
+        assert audit["steps"] == 5 and audit["calls"] == 2

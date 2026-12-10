@@ -140,6 +140,7 @@ def test_static_export_is_offline_allowlisted_and_has_only_upload_assets(tmp_pat
         "candidate": "private candidate source",
         "audit": {
             "live_execution_enabled": False,
+            "verification_mode": "offline",
             "calls": 2,
             "revision": 1,
             "journal": [{"step": "CHECK", "operation": "compare", "status": "pass",
@@ -204,3 +205,40 @@ def test_narrow_language_rejects_shared_serializer_mutation_without_executing_it
 def test_arithmetic_language_rejects_unsupported_surface(source):
     with pytest.raises(ValueError):
         validate_arithmetic_component(source)
+
+
+# OSAHR_Cell#29 outside review (2026-12-09), finding 4: the fixture-only static
+# export must never carry an isolated (candidate-executing) run.
+def test_isolated_demo_with_static_export_is_refused_before_any_output(tmp_path, capsys):
+    out, export = tmp_path / "demo", tmp_path / "public"
+    with pytest.raises(ExecutionBlocked, match="static export requires --mode offline"):
+        demo(out, "isolated", export)
+    assert not out.exists() and not export.exists()
+    code = main(["demo", "--out", str(out), "--mode", "isolated", "--static-export", str(export)])
+    assert code == 2
+    assert "static export requires --mode offline" in capsys.readouterr().err
+    assert not out.exists() and not export.exists()
+
+
+@pytest.mark.parametrize("workflow,mode", [
+    ("repair", "isolated"), ("repair", None), ("repair", "data_only"),
+    ("dependency", "isolated"), ("dependency", None)])
+def test_static_export_refuses_ineligible_verification_modes(tmp_path, workflow, mode):
+    audit = {"live_execution_enabled": False, "calls": 2, "revision": 1, "journal": []}
+    if mode is not None:
+        audit["verification_mode"] = mode
+    run = {"workflow": workflow, "audit": audit, "replay_equal": True}
+    with pytest.raises(ValueError, match="offline fixture verification"):
+        render_static_export([run])
+    export = tmp_path / "public"
+    with pytest.raises(ValueError, match="offline fixture verification"):
+        write_static_export(export, [run])
+    assert not export.exists()
+
+
+def test_static_export_accepts_the_offline_demo_verification_modes():
+    runs = [{"workflow": name, "replay_equal": True,
+             "audit": {"live_execution_enabled": False, "verification_mode": mode,
+                       "calls": 2, "revision": 1, "journal": []}}
+            for name, mode in (("repair", "offline"), ("dependency", "data_only"))]
+    assert "RECORDED OFFLINE FIXTURES" in render_static_export(runs)
