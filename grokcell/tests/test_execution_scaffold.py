@@ -444,3 +444,47 @@ def test_replay_leaves_exactly_enough_steps_to_check_and_admit():
     assert accepted.revision == 1
     audit = runtime.audit()
     assert audit["steps"] == 5 and audit["calls"] == 2
+
+
+# OSAHR_Cell#29 round 4: decisions and evidence are recorded under the runtime
+# lock, so a concurrent operator checkpoint never iterates them mid-change.
+
+def _lock_held_by_writer(lock):
+    """True if another thread cannot take the lock now, i.e. the writer holds it."""
+    import threading
+    acquired = []
+
+    def probe():
+        got = lock.acquire(blocking=False)
+        if got:
+            lock.release()
+        acquired.append(got)
+
+    thread = threading.Thread(target=probe)
+    thread.start()
+    thread.join(timeout=5)
+    assert acquired, "lock probe did not finish"
+    return not acquired[0]
+
+
+def test_decisions_and_evidence_are_recorded_under_the_runtime_lock():
+    runtime, _ = make_runtime()
+    held = {}
+
+    class LockCheckingSet(set):
+        def add(self, item):
+            held["decision"] = _lock_held_by_writer(runtime._lock)
+            super().add(item)
+
+    class LockCheckingDict(dict):
+        def __setitem__(self, key, value):
+            held["evidence"] = _lock_held_by_writer(runtime._lock)
+            super().__setitem__(key, value)
+
+    runtime._decisions = LockCheckingSet()
+    runtime._evidence = LockCheckingDict()
+    candidate = candidate_for(runtime)
+    evidence = runtime.check("check", candidate)
+    assert held == {"decision": True, "evidence": True}
+    assert evidence in runtime._evidence.values()
+    assert len(runtime._decisions) == 1

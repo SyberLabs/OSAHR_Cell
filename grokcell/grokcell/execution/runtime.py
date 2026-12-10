@@ -297,7 +297,10 @@ class PreviewRuntime:
             if choice is None:
                 raise ExecutionBlocked("decision outside permitted offers")
             result = Decision(observation.identity, offers_hash, choice, self._chooser.id)
-            self._decisions.add(result)
+            # Recorded under the lock, like candidates: a concurrent operator
+            # checkpoint iterates the decisions. Still before the row completes.
+            with self._lock:
+                self._decisions.add(result)
             return result, reply.actual_microusd
 
         return self._run(step, "decide", [observation.identity, offers_hash, self._chooser.id],
@@ -352,7 +355,10 @@ class PreviewRuntime:
                 raise ExecutionBlocked("missing, duplicate, or unexpected mandatory checks")
             result = Evidence(candidate.identity, contract_hash, self._contract.checker_id,
                               self._contract.environment_hash, results)
-            self._evidence[result.identity] = result
+            # Recorded under the lock, like candidates: a concurrent operator
+            # checkpoint iterates the evidence. Still before the row completes.
+            with self._lock:
+                self._evidence[result.identity] = result
             return result, 0
 
         return self._run(step, "check", [candidate.identity, contract_hash], operation,
