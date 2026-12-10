@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from ..repair_guard import validate_module
-from .ports import CheckContract
+from .ports import CheckContract, dispatch_seconds_left
 from .records import Candidate, CheckResult, JsonSnapshot, canonical, digest
 
 # Public demonstration contract, not a sealed benchmark or universal proof.
@@ -118,7 +118,15 @@ class IsolatedRepairVerifier:
             return (CheckResult("language", "fail"),
                     *(CheckResult(name, "unknown") for name, _, _ in REPAIR_CASES))
         results = [CheckResult("language", "pass")]
-        deadline = time.monotonic() + 30
+        # The verifier's own 30-second window, capped by the time the run has
+        # left when the runtime dispatches this check. Every probe's timeout is
+        # bounded by what remains of that window, and no probe is launched once
+        # it has run out, so no Docker probe starts after the run deadline.
+        window = 30.0
+        left = dispatch_seconds_left()
+        if left is not None:
+            window = min(window, left)
+        deadline = time.monotonic() + window
         with tempfile.TemporaryDirectory(prefix="grokcell-execution-check-") as raw:
             path = Path(raw)
             path.chmod(0o755)  # The sandbox runs as uid 65534, not the host owner.

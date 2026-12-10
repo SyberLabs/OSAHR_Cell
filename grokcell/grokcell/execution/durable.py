@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ..snapshot import SnapshotStore, _StateLock
 from .codec import decode, encode
-from .journal import private_root
+from .journal import generation_unchanged, private_root
 from .records import (AcceptedState, Candidate, Decision, Evidence, JsonSnapshot,
                       Limits, Observation, Permission, digest, integer, text)
 from .runtime import ExecutionBlocked, PreviewRuntime
@@ -131,6 +131,13 @@ class DurableRuntime(PreviewRuntime):
                     # here, whatever its permission effect: it keeps its intent and
                     # its reservation, and is never resent automatically.
                     del journal[step]
+                    # The interrupted attempt was charged a step when its intent
+                    # was committed. Its retry is charged again, so refund the
+                    # dropped attempt's step: otherwise a run at its exact step
+                    # limit could never finish the recovered local step.
+                    if state["_steps"] < 1:
+                        raise ExecutionBlocked("invalid checkpoint step count")
+                    state["_steps"] -= 1
                 else:
                     row["status"] = "outcome_unknown"
         decisions = [decode(item) for item in document["decisions"]]
@@ -170,6 +177,24 @@ class DurableRuntime(PreviewRuntime):
             raise ExecutionBlocked("runtime closed")
         super()._guard(effect, count=count, allow_paused=allow_paused)
 
+    def _confirm_dispatch(self):
+        super()._confirm_dispatch()
+        # An operator control() in another process commits a new generation
+        # under the store lock while this coordinator holds its lease. Compare
+        # the stored generation with the one this runtime committed, under that
+        # same lock, so a control committed after the intent is found here,
+        # before anything is dispatched, and not only at the next save. Any other
+        # generation fails closed: nothing is dispatched, the runtime faults, and
+        # the stored intent is recovered on reopen (a dispatch is never resent).
+        try:
+            unchanged = generation_unchanged(self._store)
+        except BaseException:
+            self._faulted = True
+            raise
+        if not unchanged:
+            self._faulted = True
+            raise ExecutionBlocked("execution state changed by operator control; nothing dispatched")
+
     def _assurance(self):
         return {"isolated": "isolated_contract_checked", "data_only": "data_contract_checked"}.get(
             self._verifier.mode, "offline_preview")
@@ -191,8 +216,10 @@ class DurableRuntime(PreviewRuntime):
 def control(state_dir: Path, action: str) -> None:
     """Operator-only cancellation/revocation; no provider call or automatic replay.
 
-    May run while the coordinator holds its lease. Its next commit loses CAS and
-    fails closed. A received-but-unpersisted reply then remains outcome-unknown.
+    May run while the coordinator holds its lease. The coordinator finds it at its
+    next dispatch point, before anything is dispatched, or else its next commit
+    loses CAS; either way it fails closed. A received-but-unpersisted reply then
+    remains outcome-unknown.
     """
     if action not in ("cancel", "revoke"):
         raise ValueError("only cancel/revoke are supported")

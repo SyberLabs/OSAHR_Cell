@@ -223,3 +223,49 @@ def test_actual_approved_docker_image_checks_candidate_behavior():
 
     assert all(item.status == "pass" for item in verifier.verify(valid))
     assert any(item.status == "fail" for item in verifier.verify(wrong))
+
+
+# OSAHR_Cell#29 outside review of aa07434 (2026-12-10), finding 4: the isolated
+# verifier is bounded by the time the run has left, not only by its own window.
+
+def test_isolated_verifier_launches_no_probe_after_the_run_deadline(monkeypatch):
+    import time
+    from grokcell.execution.ports import dispatch_window
+    verifier = _verifier(monkeypatch)
+    cases = checking.REPAIR_CASES_JSON()
+    now = [1000.0]
+    timeouts = []
+
+    def probe(path, payload, *, timeout):
+        timeouts.append(timeout)
+        now[0] += 0.6  # each probe uses 0.6 seconds of the run's time
+        return RunResult(RunOutcome.PASS, 0), _actual_for(payload["args"], cases)
+
+    monkeypatch.setattr(runner, "isolated_call", probe)
+    with monkeypatch.context() as patch:
+        patch.setattr(time, "monotonic", lambda: now[0])
+        with dispatch_window(1.0):
+            results = verifier.verify(_candidate(REPAIRED_COMPONENT))
+    # One second of the run is left: the first probe gets at most that, the
+    # second only what remains, and no probe is launched once it has run out.
+    assert len(timeouts) == 2
+    assert timeouts[0] == pytest.approx(1.0)
+    assert timeouts[1] == pytest.approx(0.4)
+    assert tuple(item.id for item in results) == verifier.contract.required
+    assert [item.status for item in results] == ["pass", "pass", "pass"] + ["unknown"] * (len(cases) - 2)
+
+
+def test_isolated_verifier_outside_a_runtime_dispatch_keeps_its_own_window(monkeypatch):
+    verifier = _verifier(monkeypatch)
+    cases = checking.REPAIR_CASES_JSON()
+    timeouts = []
+
+    def probe(path, payload, *, timeout):
+        timeouts.append(timeout)
+        return RunResult(RunOutcome.PASS, 0), _actual_for(payload["args"], cases)
+
+    monkeypatch.setattr(runner, "isolated_call", probe)
+    results = verifier.verify(_candidate(REPAIRED_COMPONENT))
+    assert len(timeouts) == len(cases)
+    assert all(0 < item <= 3 for item in timeouts)
+    assert all(item.status == "pass" for item in results)

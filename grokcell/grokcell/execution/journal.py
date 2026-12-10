@@ -68,11 +68,39 @@ def private_root(path: Path) -> Path:
         raise RuntimeError("durable execution currently requires POSIX local storage")
     if path.is_symlink():
         raise ValueError("state root must not be a symlink")
+    # Directories this call is about to create, deepest first, up to the first
+    # path level that already exists (followed or not).
+    created = []
+    probe = path
+    while not os.path.lexists(probe):
+        created.append(probe)
+        if probe.parent == probe:
+            break
+        probe = probe.parent
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.stat()
     if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
         raise ValueError("execution state must be operator-owned with mode 0700")
+    # Saves sync entries inside the root, but a new directory is reachable only
+    # through its entry in its parent. Before returning (so before any intent is
+    # committed or anything dispatched), sync each directory created here,
+    # deepest first, and then the first one that already existed, so a power
+    # loss cannot drop the whole ledger with its run directory.
+    if created:
+        for directory in created:
+            sync_directory(directory)
+        sync_directory(created[-1].parent)
     return path.resolve()
+
+
+def generation_unchanged(store: SnapshotStore) -> bool:
+    """True if CURRENT still names the generation this store last loaded or saved.
+
+    Read under the store lock, which operator control() also takes to commit.
+    """
+    with store.locked():
+        _, revision = _current(store)
+        return revision == store._loaded_revision
 
 
 def _current(store: SnapshotStore):

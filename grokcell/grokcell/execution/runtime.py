@@ -125,6 +125,17 @@ class PreviewRuntime:
             raise ExecutionBlocked("expired")
         return remaining
 
+    def _confirm_dispatch(self) -> None:
+        """Called under the lock at the dispatch point, after the intent commit.
+
+        Refuses if an operator cancel() or revoke() (or a failed checkpoint) has
+        happened since the step's guard ran, so the operation never starts.
+        """
+        if self._faulted:
+            raise ExecutionBlocked("runtime faulted; reopen durable state")
+        if self._canceled or self._epoch != self._permission.epoch:
+            raise ExecutionBlocked("canceled or revoked")
+
     def _liability(self) -> int:
         # An unknown charge counts as its reservation, or as its known part when
         # that is larger, so liability never falls below a charge already known.
@@ -196,28 +207,33 @@ class PreviewRuntime:
                 self._active = False
                 raise
         try:
-            # The intent commit can take time. Re-check the run deadline after it
-            # and before anything is dispatched; a refusal here leaves the row
-            # outcome_unknown with its reservation still counted.
             with self._lock:
+                # The dispatch point. The intent commit can take time, and an
+                # operator cancel() or revoke() can take the lock between it and
+                # here. Under the lock, re-check the run deadline and the operator
+                # controls before anything runs; a refusal leaves the row
+                # outcome_unknown with its reservation still counted. A control
+                # that commits after this point finds the operation in flight.
                 remaining = self._remaining_seconds()
-            # A trusted transport caps its local wait at the time remaining.
-            with dispatch_window(remaining):
+                self._confirm_dispatch()
                 if local:
-                    # These callbacks only mutate local state. Keep that mutation and
-                    # its journal receipt under one lock so operator checkpoints see
-                    # either the old state or the completed transition.
-                    with self._lock:
+                    # These callbacks only mutate local state. Keep the dispatch
+                    # check, that mutation and its journal receipt under one lock so
+                    # operator checkpoints see either the old state or the completed
+                    # transition.
+                    with dispatch_window(remaining):
                         result, actual = operation()
                         if actual is not None:
                             integer(actual)
                         self._complete_locked(effect, row, result, actual)
-                else:
-                    result, actual = operation()
-                    if actual is not None:
-                        integer(actual)
-                    with self._lock:
-                        self._complete_locked(effect, row, result, actual)
+                    return result
+            # A trusted transport caps its local wait at the time remaining.
+            with dispatch_window(remaining):
+                result, actual = operation()
+                if actual is not None:
+                    integer(actual)
+                with self._lock:
+                    self._complete_locked(effect, row, result, actual)
             return result
         except ObservedReplyError as error:
             with self._lock:

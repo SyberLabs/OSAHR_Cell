@@ -660,3 +660,113 @@ def test_missing_usage_total_keeps_known_overage_after_reopen(tmp_path):
         with pytest.raises(ExecutionBlocked, match="accounting bound breached"):
             prepare(runtime)
     assert sends == ["hf"]
+
+
+# OSAHR_Cell#29 outside review of aa07434 (2026-12-10), findings 1 to 3, checked
+# through real durable state.
+
+def test_crash_after_admission_intent_at_the_exact_step_limit_admits_once(tmp_path):
+    """Recovery of an interrupted local step does not charge its step twice."""
+    class ProcessCrash(BaseException):
+        pass
+
+    sent = []
+
+    class Chooser(FixtureChooser):
+        def choose(self, observation, offers):
+            sent.append("choose")
+            return super().choose(observation, offers)
+
+    class Worker(FixtureWorker):
+        def propose(self, request):
+            sent.append("propose")
+            return super().propose(request)
+
+    options = dict(chooser=Chooser("repair"), workers={"generate": Worker(REPAIR)},
+                   limits=Limits(max_seconds=600, max_steps=5))
+    with open_run(tmp_path, **options) as runtime:
+        checkpoint = runtime._checkpoint
+
+        def crash_after_admission_intent(stage):
+            checkpoint(stage)
+            if stage == "intent" and runtime._pending_step == "admission":
+                # The fifth step's admission intent is committed; the process
+                # dies before the local transition or its receipt commits.
+                raise ProcessCrash()
+
+        runtime._checkpoint = crash_after_admission_intent
+        with pytest.raises(ProcessCrash):
+            repair_workflow(runtime)
+        assert runtime.audit()["steps"] == 5
+    with open_run(tmp_path, **options) as runtime:
+        audit = runtime.audit()
+        assert [row["step"] for row in audit["journal"]] == ["input", "route", "proposal", "verification"]
+        assert audit["steps"] == 4
+        accepted = repair_workflow(runtime)
+        audit = runtime.audit()
+        assert accepted.revision == 1
+        assert len(audit["accepted"]) == 1
+        assert audit["steps"] == 5 and audit["calls"] == 2
+    assert sent == ["choose", "propose"]
+
+
+def test_fresh_nested_state_root_is_synced_into_its_parents_before_any_commit(tmp_path, monkeypatch):
+    from grokcell.execution import journal as journal_module
+    synced = []
+    sync = journal_module.sync_directory
+
+    def recording(path):
+        synced.append(Path(path))
+        sync(path)
+
+    monkeypatch.setattr(journal_module, "sync_directory", recording)
+    root = tmp_path / "a" / "b" / "state"
+    with open_run(root) as runtime:
+        prepare(runtime)
+    # Every directory the open created, deepest first, then the first existing
+    # one; all before the first generation commit, which syncs only the root.
+    assert synced[:4] == [root, tmp_path / "a" / "b", tmp_path / "a", tmp_path]
+    assert len(synced) > 4
+    assert all(item == root.resolve() for item in synced[4:])
+    synced.clear()
+    with open_run(root) as runtime:
+        prepare(runtime)
+    assert synced and all(item == root.resolve() for item in synced)
+
+
+@pytest.mark.parametrize("action", ["cancel", "revoke"])
+def test_operator_control_committed_after_the_intent_prevents_the_dispatch(tmp_path, action):
+    sent = []
+
+    class Worker(FixtureWorker):
+        def propose(self, request):
+            sent.append(request)
+            return super().propose(request)
+
+    options = dict(workers={"generate": Worker(REPAIR)})
+    with open_run(tmp_path, **options) as runtime:
+        obs, choice = prepare(runtime)
+        checkpoint = runtime._checkpoint
+
+        def control_after_intent(stage):
+            checkpoint(stage)
+            if stage == "intent" and runtime._pending_step == "proposal":
+                # Another process commits operator control between the intent
+                # commit and the dispatch.
+                control(tmp_path, action)
+
+        runtime._checkpoint = control_after_intent
+        with pytest.raises(ExecutionBlocked, match="operator control"):
+            runtime.call("proposal", obs, choice, JsonSnapshot.capture({}),
+                         artifact_type="python_component", reserve_microusd=30)
+        assert sent == []
+        assert runtime.audit()["faulted"]
+    with open_run(tmp_path, **options) as runtime:
+        audit = runtime.audit()
+        assert audit["canceled" if action == "cancel" else "revoked"] is True
+        row = next(item for item in audit["journal"] if item["step"] == "proposal")
+        assert row["status"] == "outcome_unknown"
+        assert row["reserved"] == 30
+        assert audit["liability_microusd"] == 30
+        assert audit["revision"] == 0
+    assert sent == []

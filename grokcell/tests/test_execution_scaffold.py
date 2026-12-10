@@ -488,3 +488,65 @@ def test_decisions_and_evidence_are_recorded_under_the_runtime_lock():
     assert held == {"decision": True, "evidence": True}
     assert evidence in runtime._evidence.values()
     assert len(runtime._decisions) == 1
+
+
+# OSAHR_Cell#29 outside review of aa07434 (2026-12-10), finding 3: a same-process
+# cancel() or revoke() that commits after the intent stops the dispatch.
+
+@pytest.mark.parametrize("action", ["cancel", "revoke"])
+def test_control_committed_after_the_intent_prevents_the_dispatch(action):
+    sent = []
+
+    class CountingWorker(FixtureWorker):
+        def propose(self, request):
+            sent.append(request)
+            return super().propose(request)
+
+    runtime, _ = make_runtime(worker=CountingWorker(REPAIR))
+    observation, decision = prepared(runtime)
+
+    def control_after_intent(stage):
+        # Runs right after the intent commit, as an operator cancel() or
+        # revoke() that takes the lock in the gap before the dispatch would.
+        if stage == "intent" and runtime._pending_step == "proposal":
+            getattr(runtime, action)()
+
+    runtime._checkpoint = control_after_intent
+    with pytest.raises(ExecutionBlocked, match="canceled or revoked"):
+        runtime.call("proposal", observation, decision, JsonSnapshot.capture({"task": "repair"}),
+                     artifact_type="python_component", reserve_microusd=30)
+    assert sent == []
+    audit = runtime.audit()
+    row = next(item for item in audit["journal"] if item["step"] == "proposal")
+    assert row["status"] == "outcome_unknown"
+    assert audit["liability_microusd"] == 30
+
+
+def test_control_committed_after_a_local_intent_prevents_the_transition():
+    runtime, _ = make_runtime()
+    value = JsonSnapshot.capture({"late": True})
+
+    def cancel_after_intent(stage):
+        if stage == "intent" and runtime._pending_step == "late":
+            runtime.cancel()
+
+    runtime._checkpoint = cancel_after_intent
+    with pytest.raises(ExecutionBlocked, match="canceled or revoked"):
+        runtime.read("late", value)
+    assert not any(item.value == value for item in runtime._observations.values())
+
+
+def test_check_runs_inside_the_run_time_left():
+    from grokcell.execution.ports import dispatch_seconds_left
+    seen = []
+
+    class RecordingVerifier(RepairFixtureVerifier):
+        def verify(self, candidate):
+            seen.append(dispatch_seconds_left())
+            return super().verify(candidate)
+
+    runtime, clock = make_runtime(verifier=RecordingVerifier())
+    candidate = candidate_for(runtime)
+    clock.now = 125.0  # 25 of the run's 30 seconds used: 5 left
+    runtime.check("verification", candidate)
+    assert len(seen) == 1 and seen[0] is not None and 0 < seen[0] <= 5
